@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- 快速配置新增 AI/ML API（`https://api.aimlapi.com/v1`，OpenAI 兼容），排在 OpenRouter 之后；选中后默认填 `deepseek/deepseek-v4-flash`，下拉可换 `openai/gpt-5.4-mini`、`moonshot/kimi-k2-6`、`zhipu/glm-5.1`（均为目录中支持工具调用与流式的聊天模型），并提供「获取 Key」链接。已保存的设置不受影响。
+
 ## 0.20.0
 
 ### Added

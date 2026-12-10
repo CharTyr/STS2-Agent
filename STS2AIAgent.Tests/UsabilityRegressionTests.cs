@@ -54,7 +54,7 @@ internal static class UsabilityRegressionTests
             Assert.Equal(preset.Protocol, applied.TryResolvePlayModel()!.Endpoint.ThinkingProtocol);
         }
 
-        foreach (var id in new[] { "deepseek", "zhipu", "moonshot", "qwen", "openrouter" })
+        foreach (var id in new[] { "deepseek", "zhipu", "moonshot", "qwen", "openrouter", "aimlapi" })
         {
             Assert.True(ids.Contains(id), "quick setup lost the " + id + " preset");
         }

@@ -38,6 +38,8 @@ internal static class QuickSetup
             new[] { "qwen-plus", "qwen-max", "qwen-turbo" }, ""),
         new("openrouter", "OpenRouter", "https://openrouter.ai/api/v1", "prompt",
             new[] { "deepseek/deepseek-chat" }, "https://openrouter.ai/keys"),
+        new("aimlapi", "AI/ML API", "https://api.aimlapi.com/v1", "prompt",
+            new[] { "deepseek/deepseek-v4-flash", "openai/gpt-5.4-mini", "moonshot/kimi-k2-6", "zhipu/glm-5.1" }, "https://aimlapi.com/app/keys"),
         new("openai", "OpenAI API", "https://api.openai.com/v1", "auto",
             new[] { "gpt-5-mini", "gpt-5" }, "https://platform.openai.com/api-keys"),
         new("siliconflow", "硅基流动 / SiliconFlow", "https://api.siliconflow.cn/v1", "prompt",
