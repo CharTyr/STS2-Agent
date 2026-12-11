@@ -1,6 +1,6 @@
 # STS2 AI Agent：当前状态页
 
-> **当前发布 v0.20.1（2026-12-12）**。适配公测版 `v0.115.0`（保留 `v0.111.1` 反射兼容），已在 `v0.115.0` 通过隔离实机与双开联机验收。[GitHub Release](https://github.com/CharTyr/STS2-Agent/releases/tag/v0.20.1) · [Steam 工坊](https://steamcommunity.com/sharedfiles/filedetails/?id=3796486050) · [发布记录](history/release-v0.20.1_2026-12-12.md) · [构建指纹索引](history/build-fingerprints.md)
+> **当前发布 v0.20.1（2026-12-12）**。适配公测版 `v0.115.0`，已在 `v0.115.0` 通过隔离实机与双开联机验收；保留 `v0.111.1` 最低版本声明与反射回退（本机无 `v0.111.1` 副本，未实机验证 `v0.111.1`）。[GitHub Release](https://github.com/CharTyr/STS2-Agent/releases/tag/v0.20.1) · [Steam 工坊](https://steamcommunity.com/sharedfiles/filedetails/?id=3796486050) · [发布记录](history/release-v0.20.1_2026-12-12.md) · [构建指纹索引](history/build-fingerprints.md)
 
 早期路线图与历史交付记录已归档至 `history/`（[2026-11-26 状态页归档（v0.10.5–v0.16.2 / 10-27）](history/PRODUCT_PLAN_CURRENT_2026-11-26-archive.md)、[2026-10-26 归档](history/PRODUCT_PLAN_CURRENT_2026-10-26-archive.md)、[旧路线图](history/PRODUCT_ROADMAP_2026-09-05.md)、[旧计划](history/PRODUCT_PLAN_CURRENT_2026-09-07.md)、[旧联机交付](history/COOP_DELIVERY_2026-09-07.md)）。本页不继承历史归档中的旧审批、旧分支或旧测试约束。
 

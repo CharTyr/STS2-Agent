@@ -9,7 +9,7 @@
 
 ## 验证
 
-- 最终打包产物 `STS2AIAgent.dll` 在本机安装的 public beta `v0.115.0` 隔离沙箱中通过发布兼容冒烟（`patch-check --release-smoke`：主菜单、战斗状态、原生 MCP、卡牌升级预览与实际出牌均通过，`active_faults=0`，8/8 `api_bindings` 全部可用）。`min_game_version` 维持 `0.111.1` 且保留旧版反射回退；因本机未保留 `v0.111.1` 副本，经用户确认跳过 `v0.111.1` 实机冒烟。
+- 最终打包产物 `STS2AIAgent.dll` 在本机安装的 public beta `v0.115.0` 隔离沙箱中通过发布兼容冒烟（`patch-check --release-smoke`：主菜单、战斗状态、原生 MCP、卡牌升级预览与实际出牌均通过，`active_faults=0`，8/8 `api_bindings` 全部可用）。`min_game_version` 维持 `0.111.1` 且保留旧版反射回退；因本机未保留 `v0.111.1` 副本，经用户确认跳过 `v0.111.1` 实机冒烟，因此本次发布对 `v0.111.1` 的实机兼容性未验证。
 - `v0.115.0` 实机专项验证：通过隔离实例验证 `WUPPY`（瓦皮）宠物状态暴露、`TWIN_SHOT` 多段伤害计算、`HARMONIC_SHIELD` 的 `CalculatedBlockGains` 多次格挡预览、`STEADY_CADENCE` 通过 `MelodyCmd.Has*Melody` 实时清空活跃旋律，以及修复后的 Python `Sts2Client.get_game_data_collection("cards")` 实机返回 718 张卡牌数据。
 - [Issue #267](https://github.com/CharTyr/STS2-Agent/issues/267) 隔离双开联机实机复验（外部 Agent 模式 + 已验证单人模型配置）：新建联机局开局进入 `EVENT.NEOW` 与存档续玩（`continue_ai_teammate` 恢复 `current_run_mp.save` 后重新进入未选择的 `EVENT.NEOW`）两种场景均静置 8 秒保持未代选（`is_finished=false`、`play_running=false`、`mcp_enabled=true`、`reqs=0`、`godot.log` 零 `Companion bootstrap EVENT|choose_event_option` 记录），随后经队友原生 `/mcp` 正常完成事件选择。
 - 有窗口隔离实机内置自动游玩探针（`scripts/test-in-game-autoplay.ps1`）在 `v0.115.0` 上通过：主菜单→选角→首次引导→地图→第一层战斗出牌与 `TurnPlan` 全程 4 次请求、选角加载期 0 次浪费请求、退出后 Turbo 恢复 Normal、`active_faults=0`、UI 0 报错、真实 Steam 存档与配置文件 0 改动。
