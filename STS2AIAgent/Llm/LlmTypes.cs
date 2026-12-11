@@ -81,7 +81,7 @@ internal interface ILlmClientFactory
 
 internal sealed class DefaultLlmClientFactory : ILlmClientFactory
 {
-    private static readonly HttpClient SharedHttp = new()
+    private static readonly HttpClient SharedHttp = new(OpenAiCompatibleClient.CreateHttpHandler())
     {
         Timeout = TimeSpan.FromMinutes(11)
     };

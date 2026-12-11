@@ -447,6 +447,7 @@ but hasn't settled; the agent treats a run of these as a stall (`NoProgressPolic
 - `STS2AIAgent/Server/EventStreamSubscribers.cs` / `STS2AIAgent/Server/GameEventSubscriberHub.cs` — SSE subscriber registry and fan-out.
 - `STS2AIAgent/Server/EventChurnPolicy.cs` / `STS2AIAgent/Server/ConsecutiveRepeatSuppressor.cs` — suppress event churn and repeated events.
 - `STS2AIAgent/Llm/OpenAiCompatibleClient.cs` — chat completions with tools, reasoning content, ping, and the tool-calling probe (`ProbeToolCallingAsync`). A successful streamed body is read incrementally: the SSE/JSON decision is made on the first non-blank line, complete lines go to `SseCompletionAccumulator`, and each reasoning delta is reported through `LlmRequest.OnReasoningDelta` while the reply is still arriving.
+- `STS2AIAgent/Llm/OpenAiCompatibleClient.Redirects.cs` — the completion transport: automatic redirects are off, a 307/308 is followed only within the endpoint's scheme, host and port, and a redirect to another host is refused before the key or the request body is sent there.
 - `STS2AIAgent/Llm/SseCompletionAccumulator.cs` — the SSE state of one completion, fed one line at a time: delta/content/reasoning accumulation, whole-`message` tolerance, synthetic tool-call ids. `ParseSsePayload` is this accumulator fed in one pass, so a streamed read and a buffered read cannot disagree.
 - `STS2AIAgent/Llm/LlmTypes.cs` — request and response DTOs, `ResolvedModel`, `LlmException`.
 - `STS2AIAgent/Llm/MaxTokensField.cs` — `max_tokens` vs `max_completion_tokens` per provider.

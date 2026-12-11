@@ -1,4 +1,3 @@
-using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -6,7 +5,7 @@ using STS2AIAgent.Config;
 
 namespace STS2AIAgent.Llm;
 
-internal sealed class OpenAiCompatibleClient : ILlmClient, IStreamingToolProbe, IDispatchNotifyingLlmClient
+internal sealed partial class OpenAiCompatibleClient : ILlmClient, IStreamingToolProbe, IDispatchNotifyingLlmClient
 {
     internal static readonly TimeSpan DefaultRequestTimeout = TimeSpan.FromMinutes(10);
 
@@ -38,7 +37,7 @@ internal sealed class OpenAiCompatibleClient : ILlmClient, IStreamingToolProbe, 
         }
         else
         {
-            _http = new HttpClient { Timeout = DefaultRequestTimeout + TimeSpan.FromMinutes(1) };
+            _http = new HttpClient(CreateHttpHandler()) { Timeout = DefaultRequestTimeout + TimeSpan.FromMinutes(1) };
         }
     }
 
@@ -310,12 +309,7 @@ internal sealed class OpenAiCompatibleClient : ILlmClient, IStreamingToolProbe, 
         Action? onDispatch = null)
     {
         var url = ResolveCompletionsUrl(_endpoint.BaseUrl);
-        using var request = new HttpRequestMessage(HttpMethod.Post, url);
-        request.Content = new StringContent(JsonSerializer.Serialize(body, JsonOptions), Encoding.UTF8, "application/json");
-        if (!string.IsNullOrWhiteSpace(_endpoint.ApiKey))
-        {
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _endpoint.ApiKey.Trim());
-        }
+        var json = JsonSerializer.Serialize(body, JsonOptions);
 
         using var timeoutCts = new CancellationTokenSource(_requestTimeout);
         using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCts.Token);
@@ -328,7 +322,7 @@ internal sealed class OpenAiCompatibleClient : ILlmClient, IStreamingToolProbe, 
                 : HttpCompletionOption.ResponseContentRead;
             linked.ThrowIfCancellationRequested();
             onDispatch?.Invoke();
-            response = await _http.SendAsync(request, completionOption, linked);
+            response = await SendWithinOriginAsync(url, json, completionOption, linked);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -343,6 +337,7 @@ internal sealed class OpenAiCompatibleClient : ILlmClient, IStreamingToolProbe, 
             throw new LlmException($"LLM request failed: {ex.Message}", ex);
         }
 
+        using (response.RequestMessage)
         using (response)
         {
             if (!response.IsSuccessStatusCode)
