@@ -2,6 +2,32 @@
 
 ## Unreleased
 
+## 0.20.1
+
+### Added
+
+- **适配《杀戮尖塔 2》公测版 v0.115.0（保持兼容正式版 v0.111.1）**：
+  - `GameApiCompatibility` 新增跨版本 `Hook.ModifyHpLost` 反射适配（`v0.115.0` 的 10 参数 `DamagePreviewTiming.Immediate` 签名与旧版 9 参数签名自动切换，并在 `GET /health.compatibility.api_bindings` 暴露 `hp_loss_hook` 状态）。
+  - `GameApiCompatibility` 与离线 ABI 审计适配 `v0.115.0` 愚者 `MelodyCmd.HasWahMelody` / `HasChoMelody` / `HasKiMelody`（兼容旧版 `Played*ThisTurn`），实时反映 `Steady Cadence` 清空活跃旋律。
+  - 战斗数学 `ReadPreviewBlock` 支持 `CalculatedBlockGains` 多次格挡预览（适配重做后的 `Harmonic Shield`）。
+  - 策略指引同步补充营火 `RESTORE`（瓦皮遗物）与 `Steady Cadence` 清除旋律说明。
+
+### Fixed
+
+- **修复外部 Agent 模式联机队友在开局/续档事件页自动选择第一个选项（#267）**：
+  - 外部接管队友在进入局内选择屏幕（`EVENT`、`BUNDLE_SELECTION`、`CARD_SELECTION`、`REWARD`、`CAPSTONE_SELECTION`、`CARD_REWARD` 等）时立即结束引导交出控制权，不再自动执行 `option_index=0`。
+  - 修复 `invite_ai_teammate` / `continue_ai_teammate` API 在已验证单人模型时忽略 `CompanionControlMode == "external"` 的问题；并修复队友在出发前被暂停时仍由引导代选局内选项的竞态。
+  - 修复首次解锁进阶的联机主机调用 `FastHost` 弹出 `NAscensionMultiplayerFtue` 时误判建房超时的问题。
+- **战斗致死与营火交互修复**：
+  - 修复 `MagicBombPower` 伤害计算：正确按可格挡伤害（`ValueProp.Unpowered`）计算，并检查 `Applier` 仍存活；可格挡能力致死行统一报告含冰球被动在内的 `effectiveBlock`。
+  - 修复营火 `COOK` 选项与 `SMITH` 一样需等待后续选牌界面却被 10 秒同步等待误判超时的问题；修复营火目标节点为空抛出 503 前未调用 `CancelTargeting()` 的状态残留。
+- **运行时、LLM 传输、悬浮窗与 MCP 全面审核修复**：
+  - 修复 `AgentRuntime.Session.cs` 缺少 `using STS2AIAgent.Multiplayer;` 导致的编译错误，并在 `ReplyToTeammateAsync` 发送前刷新实时战斗作用域、在局内 `in_combat=true` 覆盖层（如选牌/弹窗）期间保留 `focus_fire` 作用域（`GAME_OVER` 时失效）。
+  - 修复 `OpenAiCompatibleClient` 错误体先截断后脱敏可能导致跨越 400 字符边界的 API Key 泄露的问题；限制错误状态码提取仅采信 `400..599` HTTP 状态码，防止厂商业务码覆盖 429 等重试状态；`SseCompletionAccumulator` 将 `delta.tool_calls[].index == null` 按索引 0 容错。
+  - 修复 `GameThread.InvokeAsync` 在检查取消与构建超时源前已向游戏线程投递回调的问题；`ReleaseTurboAsync` 退出时传 `abandonOnTimeout: false` 确保游戏速度恢复不被超时丢弃。
+  - 修复 `AgentRuntime.ModelTest` 测试通过保存时避免覆盖并发内存设置、`AgentLoop.Decision` 在 Jev/节拍等待后重新读取 `NonCombatOnlyEnabled`、`CompanionPlaySettings.From` 兜底空 `ApiKey`/`Model`、以及悬浮窗即时保存失败后回同步 `_showThinking` / `_companionMode` 与 `_companionSettingsGate` 释放保护。
+  - 修复 Python MCP `Sts2Client.get_game_data_collection` 中 `urllib.parse` 被 `envelope.parse` 遮蔽导致的 `AttributeError`；修复 `get_game_data_item` 先校验 `collection` 再判空 `item_id`；为 `Sts2KnowledgeBase` 拆出可重入跨实例/跨进程文件锁模块 `file_locks.py`（只读未命中不落锁文件，Windows `os.replace` 增重试退避）。
+
 ## 0.20.0
 
 ### Added

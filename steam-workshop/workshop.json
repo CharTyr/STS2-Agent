@@ -1,7 +1,7 @@
 {
   "title": "STS2 AI Agent",
   "visibility": "public",
-  "changeNote": "v0.20.0: Combat math now tracks Regent stars, Fool arrows, overflow-energy-to-stars, Frost orb end-of-turn block, and v0.114.0 HitCount; TurnPlan tolerates unplayable draws and auto-ends turn at zero cost when no moves remain; added 3-tier play presets, pre-play highlight dwell with HUD/hotkey/button intercept, cross-run playstyle notes with live counter, editable MaxOutputTokens, dynamic standing-enemy co-op quick tactical commands, per-section /state fault isolation, and fixed a mid-embark close_main_menu_submenu race. Supports Steam stable v0.111.1 and public beta v0.114.0.",
+  "changeNote": "v0.20.1: Added Slay the Spire 2 public-beta v0.115.0 support (Hook.ModifyHpLost DamagePreviewTiming wrapper, Fool MelodyCmd.Has*Melody, Harmonic Shield CalculatedBlockGains block preview, Wuppy RESTORE guidance) while retaining v0.111.1 compatibility; fixed Issue #267 so external-agent co-op companions never auto-pick Neow or saved-run event options; fixed FastHost NAscensionMultiplayerFtue invite false timeout, MagicBombPower blockable/alive-applier lethal math, Rest COOK transition, LLM error redaction & null tool_call index handling, GameThread pre-cancel/turbo restore, team combat scope preservation, and Python MCP client/knowledge concurrency bugs.",
   "tags": [
     "Tools & APIs",
     "Utility",
