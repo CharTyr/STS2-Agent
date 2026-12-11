@@ -178,15 +178,22 @@ internal sealed class McpSessionDedup
             return actResultJson;
         }
 
-        if (root is not JsonObject obj || obj.ContainsKey("error"))
+        if (root is not JsonObject obj)
         {
             return actResultJson;
         }
 
+        var hasError = obj.ContainsKey("error");
+        if (hasError && obj["reconciliation"] is not JsonObject && obj["plan"] is not JsonObject)
+        {
+            return actResultJson;
+        }
+
+        var mutated = false;
         lock (_gate)
         {
             var session = GetOrCreateSession(sessionId);
-            if (obj["plan"] is JsonObject)
+            if (!hasError && obj["plan"] is JsonObject)
             {
                 if (obj["final_state"] is JsonObject finalState)
                 {
@@ -195,8 +202,9 @@ internal sealed class McpSessionDedup
                     {
                         DedupStateInPlace(session, slimFinal, fullState: false);
                         obj["final_state"] = slimFinal;
+                        mutated = true;
                     }
-                    obj.Remove("state");
+                    if (obj.Remove("state")) mutated = true;
                 }
                 else if (obj["state"] is JsonObject singlePlanState)
                 {
@@ -205,10 +213,11 @@ internal sealed class McpSessionDedup
                     {
                         DedupStateInPlace(session, slimSingle, fullState: false);
                         obj["state"] = slimSingle;
+                        mutated = true;
                     }
                 }
             }
-            else
+            else if (!hasError)
             {
                 if (obj["state"] is JsonObject stateObj)
                 {
@@ -217,27 +226,48 @@ internal sealed class McpSessionDedup
                     {
                         DedupStateInPlace(session, slimState, fullState: false);
                         obj["state"] = slimState;
+                        mutated = true;
                     }
 
-                    if (obj["previous"] is JsonObject previous)
+                    if (obj["previous"] is JsonObject previous && previous.Remove("state"))
                     {
-                        previous.Remove("state");
+                        mutated = true;
                     }
                 }
+            }
 
-                if (obj["reconciliation"] is JsonObject recon && recon["state"] is JsonObject reconState)
+            if (obj["reconciliation"] is JsonObject recon && recon["state"] is JsonObject reconState)
+            {
+                var slimRecon = McpStateSlimmer.SlimStateObject(reconState);
+                if (slimRecon is not null && !McpStateSlimmer.IsRawFallback(slimRecon))
                 {
-                    var slimRecon = McpStateSlimmer.SlimStateObject(reconState);
-                    if (slimRecon is not null && !McpStateSlimmer.IsRawFallback(slimRecon))
+                    DedupStateInPlace(session, slimRecon, fullState: false);
+                    recon["state"] = slimRecon;
+                    mutated = true;
+                }
+            }
+
+            if (obj["plan"] is JsonObject planObj && planObj["steps"] is JsonArray steps)
+            {
+                foreach (var stepNode in steps)
+                {
+                    if (stepNode is JsonObject stepObj
+                        && stepObj["reconciliation"] is JsonObject stepRecon
+                        && stepRecon["state"] is JsonObject stepReconState)
                     {
-                        DedupStateInPlace(session, slimRecon, fullState: false);
-                        recon["state"] = slimRecon;
+                        var slimStepRecon = McpStateSlimmer.SlimStateObject(stepReconState);
+                        if (slimStepRecon is not null && !McpStateSlimmer.IsRawFallback(slimStepRecon))
+                        {
+                            DedupStateInPlace(session, slimStepRecon, fullState: false);
+                            stepRecon["state"] = slimStepRecon;
+                            mutated = true;
+                        }
                     }
                 }
             }
         }
 
-        return obj.ToJsonString(McpStateSlimmer.CompactJson);
+        return hasError && !mutated ? actResultJson : obj.ToJsonString(McpStateSlimmer.CompactJson);
     }
 
     public string ApplyToDecideResultJson(string? sessionId, string decideResultJson)

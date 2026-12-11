@@ -59,6 +59,10 @@ def normalize_path(path: str) -> str:
     return raw
 
 
+def _is_int(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
 def parse_usage(obj: object) -> int | None:
     if not isinstance(obj, dict):
         return None
@@ -66,12 +70,14 @@ def parse_usage(obj: object) -> int | None:
     if not isinstance(usage, dict):
         return None
     total = usage.get("total_tokens")
-    if isinstance(total, int) and total >= 0:
+    if _is_int(total) and total >= 0:
         return total
     prompt = usage.get("prompt_tokens")
     completion = usage.get("completion_tokens")
-    if isinstance(prompt, int) or isinstance(completion, int):
-        return max(0, int(prompt or 0)) + max(0, int(completion or 0))
+    if _is_int(prompt) or _is_int(completion):
+        p = prompt if _is_int(prompt) else 0
+        c = completion if _is_int(completion) else 0
+        return max(0, p) + max(0, c)
     return None
 
 
@@ -119,7 +125,7 @@ def validate_ledger(loaded: object, path: Path) -> dict[str, Any]:
     required_int = ("requests", "tokens_known", "unknown_usage_requests")
     for key in required_int:
         value = loaded.get(key)
-        if not isinstance(value, int) or value < 0:
+        if not _is_int(value) or value < 0:
             raise LedgerError("fail closed: invalid " + key + " in " + str(path))
     entries = loaded.get("entries")
     if not isinstance(entries, list):
@@ -131,7 +137,7 @@ def validate_ledger(loaded: object, path: Path) -> dict[str, Any]:
 
 class Budget:
     def __init__(self, path: Path, max_requests: int, max_tokens: int) -> None:
-        if max_requests < 1 or max_tokens < 1:
+        if not _is_int(max_requests) or not _is_int(max_tokens) or max_requests < 1 or max_tokens < 1:
             raise LedgerError("fail closed: caps must be positive")
         self.path = path
         self.max_requests = max_requests

@@ -316,7 +316,7 @@ internal sealed partial class AgentLoop
             var reason = TryReadActReason(argumentsJson);
             reportPhase?.Invoke(PlayPhases.ExecutingAction);
             var outcome = await ExecuteActAsync(argumentsJson, cancellationToken, checkState,
-                (action, response) => RememberAccepted(action, response, reason));
+                (action, response) => RememberAccepted(action, response, reason), isChat: !stopAfterAct);
             if (outcome.Error != null)
             {
                 lastActError = outcome.Error;
@@ -491,8 +491,13 @@ internal sealed partial class AgentLoop
                         }
                     }
 
+                    var noActError = acted == null
+                        ? lastActError
+                          ?? CompletionErrors.Empty(completion, completion.Reasoning, rounds)
+                          ?? (stopAfterAct ? "The model did not call act." : null)
+                        : null;
                     return Receipt(
-                        acted == null ? (lastActError ?? CompletionErrors.Empty(completion, completion.Reasoning, rounds)) : null,
+                        noActError,
                         reasoningExhausted: acted == null && CompletionErrors.IsReasoningBudgetExhausted(completion));
                 }
 
@@ -691,7 +696,7 @@ internal sealed partial class AgentLoop
         }
         catch (Exception ex)
         {
-            return ("Vision model failed: " + ex.Message, jpeg, false, null, visionRequests);
+            return ("Vision model failed: " + DiagnosticExport.Redact(ex.Message), jpeg, false, null, visionRequests);
         }
     }
 
@@ -771,7 +776,8 @@ internal sealed partial class AgentLoop
         Action<string>? checkState = null,
         Action<string, string>? onAccepted = null,
         bool requireSandpitEscape = false,
-        bool stopPlanOnPending = false)
+        bool stopPlanOnPending = false,
+        bool isChat = false)
     {
         string? acceptedAction = null;
         string? acceptedResponse = null;
@@ -878,7 +884,7 @@ internal sealed partial class AgentLoop
             var expectedPotionId = action == "use_potion" && optionIndex is >= 0
                 ? ReadPotionIdAtIndex(compactJson, optionIndex.Value)
                 : null;
-            await WaitSpectatorDwellAsync(currentSettings, action, mode, cancellationToken);
+            await WaitSpectatorDwellAsync(currentSettings, action, isChat, cancellationToken);
             var result = await _bridge.ActAsync(
                 action,
                 cardIndex,

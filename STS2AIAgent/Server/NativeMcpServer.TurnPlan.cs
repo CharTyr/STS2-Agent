@@ -22,6 +22,7 @@ internal sealed partial class NativeMcpServer
             stop = TurnPlanStopReasons.IllegalAction;
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(TimeSpan.FromSeconds(30));
+        var dispatching = false;
         try
         {
             foreach (var step in plan.Then)
@@ -43,17 +44,27 @@ internal sealed partial class NativeMcpServer
                 }
                 var resolved = TurnPlanPolicy.Resolve(step, current, requireCid: true);
                 if (!resolved.Ok) { stop = resolved.StopReason; break; }
+                dispatching = true;
                 var (result, _) = await ActOnceAsync(resolved.Action, resolved.CardIndex, step.CardCid is { } cid && cid <= int.MaxValue ? (int)cid : null,
                     resolved.TargetIndex, resolved.OptionIndex, null, null, null, null, step.Reason,
                     rawState: rawState, deadline.Token);
+                dispatching = false;
                 var payload = DeserializeOrEmpty(result);
                 results.Add(payload);
                 stop = PlanResultStop(payload);
             }
         }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            stop = TurnPlanStopReasons.OutcomeUnknown;
+            throw;
+        }
+        catch (OperationCanceledException)
+        {
+            stop = dispatching ? TurnPlanStopReasons.OutcomeUnknown : TurnPlanStopReasons.Unsettled;
+        }
+        catch (Exception)
+        {
+            stop = dispatching ? TurnPlanStopReasons.OutcomeUnknown : TurnPlanStopReasons.Unsettled;
         }
 
         JsonElement? finalState = null;
@@ -103,9 +114,9 @@ internal sealed partial class NativeMcpServer
 
     private static string? PlanResultStop(JsonElement result)
     {
-        if (result.TryGetProperty("error", out _)) return TurnPlanStopReasons.Rejected;
         var status = ReadString(result, "status");
         if (status == "outcome_unknown") return TurnPlanStopReasons.OutcomeUnknown;
+        if (result.TryGetProperty("error", out _)) return TurnPlanStopReasons.Rejected;
         if (status != "completed" || (result.TryGetProperty("stable", out var stable) && stable.ValueKind == JsonValueKind.False))
             return TurnPlanStopReasons.Unsettled;
         return null;

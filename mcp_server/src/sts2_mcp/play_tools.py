@@ -98,7 +98,11 @@ def execute_plan_act(
         if time.monotonic() >= deadline:
             stop = "unsettled"
             break
-        current, settled = _settled_state(client, deadline)
+        try:
+            current, settled = _settled_state(client, deadline)
+        except Exception:
+            stop = "unsettled"
+            break
         stop = diverged(baseline, current) or (None if settled else "unsettled")
         if stop:
             break
@@ -128,9 +132,14 @@ def execute_plan_act(
             # unknown outcome; a 4xx means nothing was executed and must not be called ambiguous.
             if exc.status_code is not None and 400 <= exc.status_code < 500:
                 stop = "rejected"
+                err_payload: dict[str, Any] = {
+                    "code": exc.code, "message": exc.message, "retryable": exc.retryable,
+                }
+                if exc.details is not None:
+                    err_payload["details"] = exc.details
                 results.append({
                     "action": resolved.action, "status": "failed", "stable": False,
-                    "error": {"code": exc.code, "message": exc.message, "retryable": False},
+                    "error": err_payload,
                 })
             else:
                 stop = "outcome_unknown"

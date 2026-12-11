@@ -139,10 +139,49 @@ internal static class McpProcessLauncher
             return new McpLaunchResult { Ok = false, Message = Loc.T("启动 MCP 失败：{0}", ex.Message) };
         }
 
-        var ready = await WaitForHealthAsync(port, TimeSpan.FromSeconds(40), cancellationToken);
+        var stderrTail = new System.Text.StringBuilder();
+        var stderrLock = new object();
+        process.OutputDataReceived += (_, _) => { };
+        process.ErrorDataReceived += (_, args) =>
+        {
+            if (string.IsNullOrEmpty(args.Data)) return;
+            lock (stderrLock)
+            {
+                if (stderrTail.Length > 4096)
+                {
+                    stderrTail.Remove(0, stderrTail.Length - 2048);
+                }
+
+                if (stderrTail.Length > 0) stderrTail.Append('\n');
+                stderrTail.Append(args.Data);
+            }
+        };
+        process.BeginOutputReadLine();
+        process.BeginErrorReadLine();
+
+        bool ready;
+        try
+        {
+            ready = await WaitForHealthAsync(port, TimeSpan.FromSeconds(40), cancellationToken);
+        }
+        catch
+        {
+            TryStop(process);
+            throw;
+        }
+
         if (!ready)
         {
-            var stderr = SafeReadTail(process);
+            string stderr;
+            lock (stderrLock)
+            {
+                stderr = stderrTail.ToString().Trim();
+                if (stderr.Length > 240)
+                {
+                    stderr = stderr[^240..];
+                }
+            }
+
             TryStop(process);
             return new McpLaunchResult
             {

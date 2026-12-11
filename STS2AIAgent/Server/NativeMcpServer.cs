@@ -62,8 +62,13 @@ internal sealed partial class NativeMcpServer
     private readonly DecisionLog? _decisions;
     private readonly StrategyStore? _strategyStore;
     private readonly Func<(bool DualLayer, bool JevConfigured)>? _dualLayerStatus;
+    private sealed class SessionScope
+    {
+        public string? SessionId { get; set; }
+    }
+
     private readonly McpSessionDedup _sessionDedup = new();
-    private readonly AsyncLocal<string?> _activeRequestSession = new();
+    private readonly AsyncLocal<SessionScope?> _activeRequestSession = new();
     private readonly string _version;
     private bool _enabled;
     private string? _endpointUrl;
@@ -194,16 +199,38 @@ internal sealed partial class NativeMcpServer
         var request = context.Request;
         var response = context.Response;
         string? body = null;
+        const int maxBodyBytes = 1_000_000;
         if (request.HasEntityBody)
         {
-            if (request.ContentLength64 > 1_000_000)
+            if (request.ContentLength64 > maxBodyBytes)
             {
                 var tooLarge = RestError(413, "payload_too_large", "MCP request body exceeds 1 MB.");
                 await WriteHttpAsync(response, tooLarge);
                 return tooLarge.StatusCode;
             }
 
-            using var reader = new StreamReader(request.InputStream, request.ContentEncoding ?? Encoding.UTF8, detectEncodingFromByteOrderMarks: true, bufferSize: 1024, leaveOpen: true);
+            using var buffer = new MemoryStream();
+            var chunk = new byte[8192];
+            while (true)
+            {
+                var read = await request.InputStream.ReadAsync(chunk, cancellationToken);
+                if (read <= 0)
+                {
+                    break;
+                }
+
+                if (buffer.Length + read > maxBodyBytes)
+                {
+                    var tooLarge = RestError(413, "payload_too_large", "MCP request body exceeds 1 MB.");
+                    await WriteHttpAsync(response, tooLarge);
+                    return tooLarge.StatusCode;
+                }
+
+                buffer.Write(chunk, 0, read);
+            }
+
+            buffer.Position = 0;
+            using var reader = new StreamReader(buffer, request.ContentEncoding ?? Encoding.UTF8, detectEncodingFromByteOrderMarks: true, bufferSize: 1024, leaveOpen: true);
             body = await reader.ReadToEndAsync(cancellationToken);
         }
 
@@ -249,15 +276,15 @@ internal sealed partial class NativeMcpServer
         string? body,
         CancellationToken cancellationToken)
     {
-        RememberSession(sessionHeader);
         var scopedHeader = string.IsNullOrWhiteSpace(sessionHeader) ? null : sessionHeader.Trim();
-        _activeRequestSession.Value = scopedHeader;
+        var scope = new SessionScope { SessionId = scopedHeader };
+        _activeRequestSession.Value = scope;
         try
         {
             var method = (httpMethod ?? "POST").Trim().ToUpperInvariant();
             if (method == "OPTIONS")
             {
-                return new McpHttpResult { StatusCode = 204, SessionId = CurrentSession() };
+                return new McpHttpResult { StatusCode = 204, SessionId = scope.SessionId };
             }
 
             if (method == "GET")
@@ -267,14 +294,15 @@ internal sealed partial class NativeMcpServer
 
             if (method == "DELETE")
             {
-                string? cleared;
                 lock (_gate)
                 {
-                    cleared = _sessionId;
-                    _sessionId = null;
+                    if (scopedHeader == null || string.Equals(_sessionId, scopedHeader, StringComparison.Ordinal))
+                    {
+                        _sessionId = null;
+                    }
                 }
                 _sessionDedup.ResetSession(scopedHeader);
-                _sessionDedup.ResetSession(cleared);
+                scope.SessionId = null;
 
                 return JsonResult(200, new { ok = true });
             }
@@ -315,19 +343,19 @@ internal sealed partial class NativeMcpServer
 
                     if (batch.Count == 0)
                     {
-                        return new McpHttpResult { StatusCode = 202, SessionId = CurrentSession() };
+                        return new McpHttpResult { StatusCode = 202, SessionId = scope.SessionId };
                     }
 
-                    return RpcHttp(200, batch, accept, CurrentSession());
+                    return RpcHttp(200, batch, accept, scope.SessionId);
                 }
 
                 var single = await HandleMessageAsync(document.RootElement, cancellationToken);
                 if (single == null)
                 {
-                    return new McpHttpResult { StatusCode = 202, SessionId = CurrentSession() };
+                    return new McpHttpResult { StatusCode = 202, SessionId = scope.SessionId };
                 }
 
-                return RpcHttp(200, single, accept, CurrentSession());
+                return RpcHttp(200, single, accept, scope.SessionId);
             }
         }
         finally
@@ -428,16 +456,16 @@ internal sealed partial class NativeMcpServer
             ? requested
             : DefaultProtocolVersion;
         string newSession;
-        string? previousSession;
         lock (_gate)
         {
-            previousSession = _sessionId;
             newSession = Guid.NewGuid().ToString("N");
             _sessionId = newSession;
         }
-        _sessionDedup.ResetSession(previousSession);
         _sessionDedup.ResetSession(newSession);
-        _activeRequestSession.Value = newSession;
+        if (_activeRequestSession.Value is { } scope)
+        {
+            scope.SessionId = newSession;
+        }
 
         return new
         {
@@ -557,7 +585,7 @@ internal sealed partial class NativeMcpServer
         {
             StatusCode = status,
             Body = JsonSerializer.Serialize(payload, JsonOptions),
-            SessionId = CurrentSession()
+            SessionId = ActiveSession()
         };
     }
 
@@ -570,7 +598,7 @@ internal sealed partial class NativeMcpServer
             StatusCode = status,
             ContentType = sseOnly ? "text/event-stream" : "application/json; charset=utf-8",
             Body = sseOnly ? "event: message\ndata: " + json + "\n\n" : json,
-            SessionId = sessionId ?? CurrentSession()
+            SessionId = sessionId ?? ActiveSession()
         };
     }
 
@@ -604,28 +632,7 @@ internal sealed partial class NativeMcpServer
         await response.OutputStream.WriteAsync(bytes);
     }
 
-    private void RememberSession(string? sessionHeader)
-    {
-        if (string.IsNullOrWhiteSpace(sessionHeader))
-        {
-            return;
-        }
-
-        lock (_gate)
-        {
-            _sessionId ??= sessionHeader.Trim();
-        }
-    }
-
-    private string? CurrentSession()
-    {
-        lock (_gate)
-        {
-            return _sessionId;
-        }
-    }
-
-    private string? ActiveSession() => _activeRequestSession.Value ?? CurrentSession();
+    private string? ActiveSession() => _activeRequestSession.Value?.SessionId;
 
     private static McpHttpResult StampAllowOrigin(McpHttpResult result, string? allowOrigin)
     {

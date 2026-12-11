@@ -191,14 +191,13 @@ internal static class TurboController
         {
             applied = _applied;
             original = _original;
-            _applied = null;
-            _original = null;
-            _reason = "released";
-        }
-
-        if (applied == null || original == null)
-        {
-            return true;
+            if (applied == null || original == null)
+            {
+                _applied = null;
+                _original = null;
+                _reason = "released";
+                return true;
+            }
         }
 
         try
@@ -216,7 +215,13 @@ internal static class TurboController
                 Log.Info($"{LogPrefix} The player changed the speed to {TurboPolicy.Format(current)} meanwhile; keeping it.");
             }
 
-            lock (Gate) _lastSeen = current;
+            lock (Gate)
+            {
+                _applied = null;
+                _original = null;
+                _reason = "released";
+                _lastSeen = current;
+            }
             return true;
         }
         catch (Exception ex)

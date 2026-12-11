@@ -134,13 +134,15 @@ for candidate in "$HOME/.dotnet/dotnet" dotnet; do
   [[ -n "$dotnet_bin" ]] && break
 done
 
+sdk9=0
 if [[ -n "$dotnet_bin" ]]; then
-  sdk_version="$("$dotnet_bin" --version 2>/dev/null || true)"
   sdk9="$("$dotnet_bin" --list-sdks 2>/dev/null | grep -cE '^9\.0\.' || true)"
   if [[ "$sdk9" -gt 0 ]]; then
+    sdk_version="$(version_of "$dotnet_bin" --version || true)"
     ok "dotnet SDK" "$sdk_version (global.json pins 9.0.100, rollForward latestFeature)"
   else
-    bad "dotnet SDK" "$sdk_version -- global.json needs a 9.0.x SDK"
+    installed_sdks="$("$dotnet_bin" --list-sdks 2>/dev/null | awk '{print $1}' | paste -sd ',' - || true)"
+    bad "dotnet SDK" "${installed_sdks:-none} -- global.json needs a 9.0.x SDK"
   fi
 else
   bad "dotnet SDK" "not found; layer 0 and 1 need it"
@@ -294,7 +296,7 @@ fi
 section "layers"
 
 layer0=0
-if [[ -n "$dotnet_bin" && -n "$python_bin" ]] && have uv; then
+if [[ -n "$dotnet_bin" && "$sdk9" -gt 0 && -n "$python_bin" ]] && have uv; then
   layer0=1
 fi
 layer1=0
@@ -315,11 +317,11 @@ if [[ "$mode" != "none" ]]; then
   section "checks ($mode)"
 
   if [[ "$mode" == "offline" || "$mode" == "all" ]]; then
-    if [[ -n "$dotnet_bin" ]]; then
+    if [[ -n "$dotnet_bin" && "$sdk9" -gt 0 ]]; then
       run_check "core tests (no game needed)" \
         "$dotnet_bin" run --project "$repo_root/STS2AIAgent.Tests/STS2AIAgent.Tests.csproj" -c Release
     else
-      bad "core tests" "no dotnet SDK"
+      bad "core tests" "no .NET 9.0 SDK"
     fi
 
     if have uv; then
@@ -365,15 +367,15 @@ if [[ "$mode" != "none" ]]; then
   fi
 
   if [[ "$mode" == "build" || "$mode" == "all" ]]; then
-    if [[ -n "$dotnet_bin" && -f "$data_dir/sts2.dll" ]]; then
+    if [[ -n "$dotnet_bin" && "$sdk9" -gt 0 && -f "$data_dir/sts2.dll" ]]; then
       run_check "mod compiles (primary)" \
         "$dotnet_bin" build "$repo_root/STS2AIAgent/STS2AIAgent.csproj" -c Release \
         --nologo -v minimal "-p:Sts2DataDir=$data_dir"
     else
-      bad "mod compiles (primary)" "needs the SDK and sts2.dll (layer 1)"
+      bad "mod compiles (primary)" "needs .NET 9.0 SDK and sts2.dll (layer 1)"
     fi
 
-    if [[ -n "$dotnet_bin" && -n "$min_data_dir" && -f "$min_data_dir/sts2.dll" && "$min_data_dir" != "$data_dir" ]]; then
+    if [[ -n "$dotnet_bin" && "$sdk9" -gt 0 && -n "$min_data_dir" && -f "$min_data_dir/sts2.dll" && "$min_data_dir" != "$data_dir" ]]; then
       run_check "mod compiles (min baseline)" \
         "$dotnet_bin" build "$repo_root/STS2AIAgent/STS2AIAgent.csproj" -c Release \
         --nologo -v minimal "-p:Sts2DataDir=$min_data_dir"

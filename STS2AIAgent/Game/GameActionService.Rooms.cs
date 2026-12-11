@@ -741,7 +741,7 @@ internal static partial class GameActionService
         {
             await WaitForNextFrameAsync();
             var newScreen = ActiveScreenContext.Instance.GetCurrentScreen();
-            if (newScreen is not NChooseABundleSelectionScreen)
+            if (newScreen is not NChooseABundleSelectionScreen || GameStateService.CanConfirmBundle(newScreen))
             {
                 stable = true;
                 break;
@@ -901,21 +901,24 @@ internal static partial class GameActionService
                 });
             }
 
-            stable = chooseOutcome == GameTaskWaitOutcome.Completed && (await completedChooseTask!);
             if (chooseOutcome == GameTaskWaitOutcome.TimedOut)
             {
                 ObserveBackgroundResult(chooseTask, "choose_rest_option");
                 timeoutMessage = GameTaskWaitPolicy.DescribeTimeout("choose_rest_option", chooseTimeout);
-            }
-
-            var transitionStable = await WaitForRestOptionTransitionAsync(TimeSpan.FromSeconds(stable ? 2 : 10));
-            if (!stable)
-            {
-                stable = transitionStable;
+                stable = false;
             }
             else
             {
-                stable = transitionStable || stable;
+                var accepted = await completedChooseTask!;
+                if (accepted)
+                {
+                    await WaitForRestOptionTransitionAsync(TimeSpan.FromSeconds(2));
+                    stable = true;
+                }
+                else
+                {
+                    stable = false;
+                }
             }
         }
 
@@ -986,28 +989,44 @@ internal static partial class GameActionService
             return false;
         }
 
-        var targetNode = ResolveRestSiteTargetNode(targetPlayer)
-            ?? throw new ApiException(503, "state_unavailable", "Rest-site target node is unavailable.", new
+        var targetNode = ResolveRestSiteTargetNode(targetPlayer);
+        if (targetNode == null)
+        {
+            ObserveBackgroundResult(chooseTask, "choose_rest_option");
+            throw new ApiException(503, "state_unavailable", "Rest-site target node is unavailable.", new
             {
                 action = "choose_rest_option",
                 target_player_id = targetPlayer.NetId.ToString()
             }, retryable: true);
+        }
 
         targetManager.OnNodeHovered(targetNode);
         targetManager.Call(NTargetManager.MethodName.FinishTargeting, false);
 
-        var result = await WaitForTaskResultAsync(chooseTask, timeout);
-        if (result != true)
+        var completedChooseTask = await WaitForGameTaskAsync(chooseTask, timeout);
+        var chooseOutcome = ClassifyGameTaskWait(chooseTask, completedChooseTask == null);
+        if (chooseOutcome == GameTaskWaitOutcome.Failed)
         {
-            if (result == null)
+            throw new ApiException(409, "invalid_action", $"Rest option failed: {DescribeGameTaskFailure(chooseTask)}.", new
             {
-                ObserveBackgroundResult(chooseTask, "choose_rest_option");
-            }
+                action = "choose_rest_option",
+                target_player_id = targetPlayer.NetId.ToString()
+            });
+        }
 
+        if (chooseOutcome == GameTaskWaitOutcome.TimedOut)
+        {
+            ObserveBackgroundResult(chooseTask, "choose_rest_option");
             return false;
         }
 
-        return await WaitForRestOptionTransitionAsync(TimeSpan.FromSeconds(2)) || result.Value;
+        if (!await completedChooseTask!)
+        {
+            return false;
+        }
+
+        await WaitForRestOptionTransitionAsync(TimeSpan.FromSeconds(2));
+        return true;
     }
 
     private static async Task<NTargetManager?> WaitForTargetManagerSelectionAsync(TimeSpan timeout)
@@ -1043,17 +1062,6 @@ internal static partial class GameActionService
         return character != null && GodotObject.IsInstanceValid(character) ? character : null;
     }
 
-    private static async Task<bool?> WaitForTaskResultAsync(Task<bool> task, TimeSpan timeout)
-    {
-        var completedTask = await WaitForGameTaskAsync<bool>(task, timeout);
-        if (completedTask == null)
-        {
-            return null;
-        }
-
-        return await completedTask;
-    }
-
     /// <summary>
     /// Waits for rest site state to change after choosing an option.
     /// Detects: screen change (SMITH 闂?card selection), ProceedButton appearance
@@ -1082,7 +1090,7 @@ internal static partial class GameActionService
             }
 
             var options = RunManager.Instance.RestSiteSynchronizer.GetLocalOptions();
-            if (options.Count == 0 || options.All(static option => !option.IsEnabled))
+            if (options == null || options.Count == 0 || options.All(static option => !option.IsEnabled))
             {
                 restSiteRoom.Call(NRestSiteRoom.MethodName.ShowProceedButton);
                 ActiveScreenContext.Instance.Update();

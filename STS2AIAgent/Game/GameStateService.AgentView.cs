@@ -1011,9 +1011,9 @@ internal static partial class GameStateService
         {
             parts.Add(Loc.T("X费"));
         }
-        else if (energyCost.HasValue)
+        else if (energyCost is >= 0)
         {
-            parts.Add(Loc.T("{0}费", Math.Max(0, energyCost.Value)));
+            parts.Add(Loc.T("{0}费", energyCost.Value));
         }
 
         if (starCostsX)

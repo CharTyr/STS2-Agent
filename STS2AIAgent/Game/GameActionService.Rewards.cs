@@ -91,17 +91,11 @@ internal static partial class GameActionService
         int pendingChoice;
         if (request.option_index.HasValue)
         {
-            pendingChoice = request.option_index.Value == -1
-                ? RewardChoicePolicy.SkipChoice
-                : request.option_index.Value;
-            if (request.option_index.Value == -1)
-            {
-                CardRewardSkips.MarkSkipped(GameStateService.GetRewardSetId(currentScreen));
-            }
-            else
-            {
-                CardRewardSkips.Clear();
-            }
+            if (request.option_index.Value < -1)
+                throw new ApiException(409, "invalid_target", "option_index is out of range.", new { action = "resolve_rewards", option_index = request.option_index.Value, screen });
+            pendingChoice = request.option_index.Value == -1 ? RewardChoicePolicy.SkipChoice : request.option_index.Value;
+            if (request.option_index.Value == -1) CardRewardSkips.MarkSkipped(GameStateService.GetRewardSetId(currentScreen));
+            else CardRewardSkips.Clear();
         }
         else if (request.card_index.HasValue)
         {

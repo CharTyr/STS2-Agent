@@ -71,9 +71,13 @@ namespace STS2AIAgent.Game;
 /// </remarks>
 internal static partial class GameActionService
 {
+    private static WeakReference<CombatState>? _lastCounterCombat;
+
     internal static void SyncCardPlayCounters(int currentTurn)
     {
-        if (currentTurn == LastTurnNumber)
+        var combatState = CombatManager.Instance.DebugOnlyGetState();
+        var sameCombat = combatState != null && _lastCounterCombat != null && _lastCounterCombat.TryGetTarget(out var prev) && ReferenceEquals(prev, combatState);
+        if (sameCombat && currentTurn == LastTurnNumber)
         {
             return;
         }
@@ -82,6 +86,7 @@ internal static partial class GameActionService
         AttacksPlayedThisTurn = 0;
         SkillsPlayedThisTurn = 0;
         LastTurnNumber = currentTurn;
+        _lastCounterCombat = combatState == null ? null : new WeakReference<CombatState>(combatState);
     }
 
     /// <summary>
@@ -115,6 +120,15 @@ internal static partial class GameActionService
             }, retryable: true);
         }
 
+        if (GameStateService.GetOpenModal() != null || GameStateService.IsCapstonePageOverlay(currentScreen) || currentScreen is NUnlockScreen)
+        {
+            throw new ApiException(409, "invalid_action", "Action is not available while an overlay or modal is open.", new { action = "end_turn", screen });
+        }
+        if (CombatManager.Instance.IsPlayerReadyToEndTurn(me))
+        {
+            throw new ApiException(409, "invalid_action", "Local player has already ended their turn.", new { action = "end_turn", screen });
+        }
+
         if (CombatManager.Instance.IsPaused)
         {
             CombatManager.Instance.Unpause();
@@ -137,6 +151,12 @@ internal static partial class GameActionService
             }
 
             await GameThread.WaitForNextFrameAsync();
+        }
+
+        if (!CombatManager.Instance.IsPlayerReadyToEndTurn(me) &&
+            !GameStateService.CanEndTurn(currentScreen, combatState, requireButtonReady: false))
+        {
+            throw new ApiException(409, "invalid_action", "Action is not available in the current state.", new { action = "end_turn", screen = GameStateService.ResolveScreen(currentScreen) });
         }
 
         var playerCombatState = me.Creature.CombatState
@@ -788,6 +808,7 @@ internal static partial class GameActionService
         return potion.TargetType switch
         {
             TargetType.AnyEnemy => ResolvePotionEnemyTarget(request, combatState, potion),
+            TargetType.AnyAlly => ResolvePotionPlayerTarget(request, combatState, potion, allowSelf: false),
             TargetType.AnyPlayer when GameStateService.PotionRequiresTarget(combatState, potion) => ResolvePotionPlayerTarget(request, combatState, potion),
             // An explicit player target stays authoritative even when the requirement was re-derived
             // as false since the caller's /state (a teammate died in between): falling through to the
@@ -844,7 +865,7 @@ internal static partial class GameActionService
         return enemy;
     }
 
-    private static Creature ResolvePotionPlayerTarget(ActionRequest request, CombatState? combatState, PotionModel potion)
+    private static Creature ResolvePotionPlayerTarget(ActionRequest request, CombatState? combatState, PotionModel potion, bool allowSelf = true)
     {
         if (combatState == null)
         {
@@ -866,7 +887,7 @@ internal static partial class GameActionService
             });
         }
 
-        var playerTargetIndices = GameStateService.GetTargetablePlayerIndices(combatState, potion.Owner, allowSelf: true);
+        var playerTargetIndices = GameStateService.GetTargetablePlayerIndices(combatState, potion.Owner, allowSelf: allowSelf);
         if (!playerTargetIndices.Contains(request.target_index.Value))
         {
             throw new ApiException(409, "invalid_target", "target_index is out of range for combat.players[].", new
@@ -916,23 +937,13 @@ internal static partial class GameActionService
         {
             await WaitForNextFrameAsync();
 
-            if (potion.HasBeenRemovedFromState)
-            {
-                return true;
-            }
-
-            if (potionIndex >= player.PotionSlots.Count)
-            {
-                return true;
-            }
-
-            if (!ReferenceEquals(player.PotionSlots[potionIndex], potion))
+            if (HasPotionSlotTransitioned(player, potionIndex, potion))
             {
                 return true;
             }
         }
 
-        return potion.HasBeenRemovedFromState || !ReferenceEquals(player.PotionSlots[potionIndex], potion);
+        return HasPotionSlotTransitioned(player, potionIndex, potion);
     }
 
     private static bool HasPotionUseSettled(Player player, int potionIndex, PotionModel potion)

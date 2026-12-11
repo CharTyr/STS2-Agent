@@ -21,11 +21,21 @@ internal static class ActJsonParser
         }
 
         var trimmed = text.Trim();
-        var candidates = !wholeReplyOnly
-            ? EnumerateCandidates(text)
-            : trimmed.StartsWith("```", StringComparison.Ordinal) && trimmed.EndsWith("```", StringComparison.Ordinal)
-                ? EnumerateCandidates(text).Skip(1).Take(1)
-                : new[] { trimmed };
+        IEnumerable<string> candidates;
+        if (!wholeReplyOnly)
+        {
+            candidates = EnumerateCandidates(text);
+        }
+        else if (trimmed.StartsWith("```", StringComparison.Ordinal) && trimmed.EndsWith("```", StringComparison.Ordinal))
+        {
+            candidates = TryExtractSingleWholeFence(trimmed, out var fenced)
+                ? new[] { fenced }
+                : Array.Empty<string>();
+        }
+        else
+        {
+            candidates = new[] { trimmed };
+        }
 
         foreach (var candidate in candidates)
         {
@@ -38,6 +48,25 @@ internal static class ActJsonParser
         }
 
         return false;
+    }
+
+    private static bool TryExtractSingleWholeFence(string trimmed, out string content)
+    {
+        content = string.Empty;
+        if (trimmed.Length < 6)
+        {
+            return false;
+        }
+
+        var contentStart = trimmed.IndexOf('\n');
+        var firstClose = trimmed.IndexOf("```", 3, StringComparison.Ordinal);
+        if (contentStart < 0 || firstClose != trimmed.Length - 3 || firstClose <= contentStart)
+        {
+            return false;
+        }
+
+        content = trimmed[(contentStart + 1)..firstClose].Trim();
+        return content.Length > 0;
     }
 
     private static IEnumerable<string> EnumerateCandidates(string text)

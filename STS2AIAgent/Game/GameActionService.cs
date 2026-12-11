@@ -1083,7 +1083,7 @@ internal static partial class GameActionService
             return ready && expectRunStart;
         }
 
-        return GameStateService.GetMultiplayerTestLobby(scene)?.LocalPlayer.isReady == ready;
+        return !(ready && expectRunStart) && GameStateService.GetMultiplayerTestLobby(scene)?.LocalPlayer.isReady == ready;
     }
 
     private static void ObserveBackgroundResult(Task<bool> task, string actionName)

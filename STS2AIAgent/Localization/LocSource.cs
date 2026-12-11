@@ -65,7 +65,7 @@ internal static class LocSource
 
         try
         {
-            Callable.From(Subscribe).CallDeferred();
+            Callable.From(Report).CallDeferred();
         }
         catch (Exception ex)
         {
@@ -130,7 +130,8 @@ internal static class LocSource
 
         try
         {
-            return TranslationServer.GetLocale();
+            var locale = TranslationServer.GetLocale();
+            return string.IsNullOrWhiteSpace(locale) ? null : locale;
         }
         catch (Exception)
         {

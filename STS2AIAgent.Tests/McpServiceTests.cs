@@ -741,6 +741,71 @@ internal static class McpServiceTests
         return JsonDocument.Parse(result.Body!).RootElement.Clone();
     }
 
+    public static async Task AuditRegressions_SessionIsolationChunkedCapDiffNullsAndTurnPlan()
+    {
+        // 1. Two initialized sessions stay isolated (deleting session A does not wipe session B).
+        var bridge = new FakeMcpBridge();
+        var server = CreateServer(bridge: bridge);
+        var initA = await server.ProcessAsync("POST", "application/json", null,
+            """{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}""", CancellationToken.None);
+        var initB = await server.ProcessAsync("POST", "application/json", null,
+            """{"jsonrpc":"2.0","id":2,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}""", CancellationToken.None);
+        Assert.NotNull(initA.SessionId);
+        Assert.NotNull(initB.SessionId);
+        Assert.True(initA.SessionId != initB.SessionId, "Each initialize call must yield a distinct session id.");
+
+        var delA = await server.ProcessAsync("DELETE", "application/json", initA.SessionId, null, CancellationToken.None);
+        Assert.Equal(200, delA.StatusCode);
+        var callB = await server.ProcessAsync("POST", "application/json", initB.SessionId,
+            """{"jsonrpc":"2.0","id":3,"method":"tools/list"}""", CancellationToken.None);
+        Assert.Equal(200, callB.StatusCode);
+        Assert.Equal(initB.SessionId, callB.SessionId);
+
+        // 2. diff_state preserves explicit null values in before/after.
+        var diff = await Rpc(server, """{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"diff_state","arguments":{"before":{"hp":50,"buff":null},"after":{"hp":50,"buff":"strength"}}}}""");
+        using (var diffDoc = JsonDocument.Parse(diff.GetProperty("result").GetProperty("content")[0].GetProperty("text").GetString()!))
+        {
+            var change = diffDoc.RootElement.GetProperty("changes")[0];
+            Assert.True(change.TryGetProperty("before", out var beforeVal) && beforeVal.ValueKind == JsonValueKind.Null,
+                "diff_state must serialize explicit null before values instead of dropping the property.");
+        }
+
+        // 3. act with negative card_cid rejects play_card instead of silently falling through to card_index=0.
+        var badCid = await Rpc(server, """{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"act","arguments":{"action":"play_card","card_cid":-3}}}""");
+        Assert.True(badCid.GetProperty("result").GetProperty("isError").GetBoolean());
+        Assert.Equal(0, bridge.ActCalls);
+
+        // 4. act with empty then=[] still settles and honors raw_state=true on post-settle fetch.
+        var settleBridge = new FakeMcpBridge { ActResponse = """{"action":"play_card","status":"pending","stable":false,"state":{"screen":"COMBAT"}}""" };
+        var settleServer = CreateServer(bridge: settleBridge);
+        var settled = await Rpc(settleServer, """{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"act","arguments":{"action":"play_card","card_index":0,"then":[],"settle":true,"raw_state":true}}}""");
+        using (var settleDoc = JsonDocument.Parse(settled.GetProperty("result").GetProperty("content")[0].GetProperty("text").GetString()!))
+        {
+            Assert.True(settleDoc.RootElement.GetProperty("state").GetProperty("raw").GetBoolean(),
+                "raw_state=true must fetch raw state after settle instead of compact state.");
+        }
+        Assert.Equal(1, settleBridge.RawStateCalls);
+
+        // 5. Chunked POST exceeding 1 MiB is rejected with 413 Payload Too Large.
+        var probe = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
+        probe.Start();
+        var port = ((IPEndPoint)probe.LocalEndpoint).Port;
+        probe.Stop();
+        using var cappedServer = new LocalSocketHttpServer(port, (ctx, ct) => server.HandleHttpAsync(ctx, ct));
+        cappedServer.Start();
+        await Task.Delay(20);
+        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(10) };
+        var oversized = new byte[1024 * 1024 + 128];
+        Array.Fill(oversized, (byte)'a');
+        using var req = new HttpRequestMessage(HttpMethod.Post, $"http://127.0.0.1:{port}/mcp")
+        {
+            Content = new StreamContent(new MemoryStream(oversized))
+        };
+        req.Headers.TransferEncodingChunked = true;
+        using var resp = await http.SendAsync(req);
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, resp.StatusCode);
+    }
+
     private sealed class FakeMcpBridge : IGameBridge
     {
         public int ActCalls { get; private set; }

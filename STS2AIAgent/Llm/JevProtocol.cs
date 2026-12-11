@@ -97,7 +97,9 @@ internal static class JevProtocol
     {
         if (body["success"] is JsonValue success && success.TryGetValue<bool>(out var ok) && !ok)
         {
-            var message = body["errors"] is JsonArray { Count: > 0 } errors ? NodeText(errors[0]?["message"]) : "";
+            var message = body["errors"] is JsonArray { Count: > 0 } errors
+                ? NodeText(errors[0] is JsonObject firstError ? firstError["message"] : errors[0])
+                : "";
             throw new JevException("Fast judgment request failed: " + (message.Length == 0 ? "success=false" : message), JevExceptionKind.Server);
         }
 

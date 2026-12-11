@@ -73,7 +73,7 @@ internal sealed partial class NativeMcpServer
                         ReadObject(arguments, "before"),
                         ReadObject(arguments, "after"),
                         Math.Clamp(ReadInt(arguments, "limit") ?? StateViews.MaxDiffEntries, 1, 200)),
-                    JsonOptions);
+                    JsonOptionsKeepingNulls);
             case "get_planner_briefing":
                 return await GetPlannerBriefingJsonAsync(cancellationToken);
             case "update_play_strategy":
@@ -282,8 +282,11 @@ internal sealed partial class NativeMcpServer
         var rawState = ReadBool(arguments, "raw_state");
         // Metadata never enters the game action itself; it is recorded only after acceptance.
         var reason = ReadString(arguments, "reason")?.Trim();
+        var hasPlanSteps = arguments.TryGetProperty("then", out var thenElement)
+            && thenElement.ValueKind == JsonValueKind.Array
+            && thenElement.GetArrayLength() > 0;
         var (result, planState) = await ActOnceAsync(action, cardIndex, cardCid, targetIndex, optionIndex, x, y, tool, mode, reason, rawState, cancellationToken,
-            settle: !arguments.TryGetProperty("then", out _));
+            settle: !hasPlanSteps);
         // The rest of a whole-turn plan (W3/W10): same rules as the in-game loop, step results
         // appended under `plan`; nothing is retried and a non-completed step ends it.
         var finalResult = planState == null ? result : await AppendPlanAsync(arguments, result, planState, rawState, cancellationToken);
@@ -321,9 +324,9 @@ internal sealed partial class NativeMcpServer
         }
 
         // A card named by its per-combat id wins over a position: positions shift as cards leave.
-        if (cardCid is >= 0 and var cid)
+        if (action == "play_card" && cardCid is { } cid)
         {
-            cardIndex = TurnPlanPolicy.FindCardIndex(state.GetRawText(), (uint)cid) ?? -1;
+            cardIndex = cid >= 0 ? TurnPlanPolicy.FindCardIndex(state.GetRawText(), (uint)cid) ?? -1 : -1;
         }
 
         var indexError = ActIndexValidator.Validate(
@@ -383,7 +386,9 @@ internal sealed partial class NativeMcpServer
         }
 
         var settled = await _bridge.WaitUntilActionableAsync(TimeSpan.FromSeconds(20), cancellationToken);
-        var latest = await _bridge.GetCompactStateJsonAsync(cancellationToken);
+        var latest = rawState
+            ? await _bridge.GetRawStateJsonAsync(cancellationToken)
+            : await _bridge.GetCompactStateJsonAsync(cancellationToken);
         return (JsonSerializer.Serialize(new
         {
             action,

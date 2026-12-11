@@ -136,6 +136,64 @@ internal static class LocalSocketTransportTests
         var over = Encoding.ASCII.GetBytes(
             "ffffffff\r\n" + new string('x', 8) + "\r\n0\r\n\r\n");
         Assert.Null(LocalSocketHttpServer.RequestParser.TryDecodeChunked(over));
+        // Missing CRLF after chunk payload must also be rejected.
+        Assert.Null(LocalSocketHttpServer.RequestParser.TryDecodeChunked(Encoding.ASCII.GetBytes("3\r\nabcXX0\r\n\r\n")));
+    }
+
+    public static async Task SplitHeaderDelimiterDuplicateHeadersAndTruncatedBodyHandled()
+    {
+        string? seenHeader = null;
+        string? seenBody = null;
+        var handlerCalls = 0;
+        using var server = await StartServerAsync(async (context, token) =>
+        {
+            handlerCalls++;
+            seenHeader = context.Request.GetHeader("X-Multi");
+            using var reader = new StreamReader(context.Request.InputStream, Encoding.UTF8);
+            seenBody = await reader.ReadToEndAsync(token);
+            context.Response.StatusCode = 200;
+            context.Response.ContentType = "text/plain";
+            context.Response.EnableStreaming();
+            await context.Response.OutputStream.WriteAsync(Array.Empty<byte>(), token);
+            await context.Response.OutputStream.WriteAsync(Encoding.UTF8.GetBytes("ok"), token);
+            await context.Response.CompleteAsync();
+        });
+
+        // 1. Split \r\n\r\n across TCP writes + duplicate header + 0-byte chunked write must not terminate stream early.
+        using (var tcp = new TcpClient())
+        {
+            await tcp.ConnectAsync(IPAddress.Loopback, server.Port);
+            await using var stream = tcp.GetStream();
+            var part1 = "POST /echo HTTP/1.1\r\nHost: 127.0.0.1\r\nX-Multi: first\r\nX-Multi: second\r\nContent-Length: 5\r\n\r";
+            var part2 = "\nhello";
+            await stream.WriteAsync(Encoding.ASCII.GetBytes(part1));
+            await stream.FlushAsync();
+            await Task.Delay(20);
+            await stream.WriteAsync(Encoding.ASCII.GetBytes(part2));
+            await stream.FlushAsync();
+
+            using var reader = new StreamReader(stream, Encoding.UTF8);
+            var response = await reader.ReadToEndAsync();
+            Assert.Contains("HTTP/1.1 200 OK", response);
+            Assert.Contains("2\r\nok\r\n0\r\n\r\n", response);
+            Assert.Equal("first, second", seenHeader);
+            Assert.Equal("hello", seenBody);
+        }
+
+        // 2. Truncated Content-Length body must be rejected before invoking the handler.
+        var callsBefore = handlerCalls;
+        using (var tcp = new TcpClient())
+        {
+            await tcp.ConnectAsync(IPAddress.Loopback, server.Port);
+            await using var stream = tcp.GetStream();
+            await stream.WriteAsync(Encoding.ASCII.GetBytes("POST /echo HTTP/1.1\r\nHost: 127.0.0.1\r\nContent-Length: 20\r\n\r\nshort"));
+            tcp.Client.Shutdown(SocketShutdown.Send);
+            var buf = new byte[256];
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            _ = await stream.ReadAsync(buf, cts.Token);
+        }
+
+        Assert.Equal(callsBefore, handlerCalls, "Truncated request body must never be dispatched to the handler.");
     }
 
     private static async Task<LocalSocketHttpServer> StartServerAsync(Func<HttpRequestContext, CancellationToken, Task> handler)

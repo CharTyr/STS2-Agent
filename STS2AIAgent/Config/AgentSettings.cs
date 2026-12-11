@@ -333,10 +333,18 @@ internal sealed partial class AgentSettings
         {
             LlmRequestTimeoutSeconds = null;
         }
+        else if (LlmRequestTimeoutSeconds is > 3600)
+        {
+            LlmRequestTimeoutSeconds = 3600;
+        }
 
         if (JevRequestTimeoutSeconds is <= 0)
         {
             JevRequestTimeoutSeconds = null;
+        }
+        else if (JevRequestTimeoutSeconds is > 3600)
+        {
+            JevRequestTimeoutSeconds = 3600;
         }
 
         ProactiveChatTone = STS2AIAgent.Agent.ProactiveChatTones.Normalize(ProactiveChatTone);
@@ -357,12 +365,11 @@ internal sealed partial class AgentSettings
             : JevBaseUrl.Trim().TrimEnd('/');
         JevApiKey = JevApiKey?.Trim() ?? string.Empty;
         JevProtocol = STS2AIAgent.Llm.JevProtocol.Normalize(JevProtocol);
-        JevProviderKeys = new Dictionary<string, string>(
-            (JevProviderKeys ?? new Dictionary<string, string>())
-                .Where(pair => !string.IsNullOrWhiteSpace(pair.Key) && !string.IsNullOrWhiteSpace(pair.Value))
-                .Take(32)
-                .ToDictionary(pair => pair.Key.Trim(), pair => pair.Value.Trim(), StringComparer.OrdinalIgnoreCase),
-            StringComparer.OrdinalIgnoreCase);
+        JevProviderKeys = (JevProviderKeys ?? new Dictionary<string, string>())
+            .Where(pair => !string.IsNullOrWhiteSpace(pair.Key) && !string.IsNullOrWhiteSpace(pair.Value))
+            .GroupBy(pair => pair.Key.Trim(), StringComparer.OrdinalIgnoreCase)
+            .Take(32)
+            .ToDictionary(group => group.Key, group => group.Last().Value.Trim(), StringComparer.OrdinalIgnoreCase);
         if (string.IsNullOrWhiteSpace(JevModel))
         {
             JevModel = "jev-latest";

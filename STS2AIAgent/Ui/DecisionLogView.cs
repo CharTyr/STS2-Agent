@@ -42,11 +42,19 @@ internal static class DecisionLogView
     public static string FormatLine(DecisionLogEntry entry)
     {
         // Player words, not action ids (W8.2): "1. 出牌", not "1. play_card".
-        var parts = new List<string>(6)
+        var details = DetailParts(entry);
+        var parts = new List<string>(details.Count + 1)
         {
             $"{entry.id}. {PlayerLabels.Action(entry.action)}"
         };
+        parts.AddRange(details);
+        return string.Join(" · ", parts);
+    }
 
+    /// <summary>The structured detail fragments rendered after the headline action.</summary>
+    public static IReadOnlyList<string> DetailParts(DecisionLogEntry entry)
+    {
+        var parts = new List<string>(5);
         if (entry.plan_index is { } planIndex && entry.plan_size is { } planSize && planSize > 1)
         {
             parts.Add(Loc.T("整回合规划 {0}/{1}", planIndex + 1, planSize));
@@ -68,6 +76,6 @@ internal static class DecisionLogView
         parts.Add(entry.total_tokens is { } tokens
             ? Loc.T("Token {0}", tokens.ToString("N0"))
             : Loc.T("Token 未知"));
-        return string.Join(" · ", parts);
+        return parts;
     }
 }

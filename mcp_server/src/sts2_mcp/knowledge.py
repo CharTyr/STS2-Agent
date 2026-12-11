@@ -3,6 +3,8 @@ from __future__ import annotations
 import logging
 import os
 import re
+import tempfile
+import threading
 from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -173,6 +175,39 @@ def _parse_combat_key_part(token: str) -> tuple[str, int]:
     return enemy_id, int(count_text) if count_text else 1
 
 
+def _normalize_combat_key(combat_key: str) -> str:
+    raw = (combat_key or "").strip()
+    if not raw:
+        return "unknown_enemy"
+
+    parts: list[str] = []
+    for token in raw.split("+"):
+        stripped = token.strip()
+        if not stripped:
+            continue
+        enemy_id, count = _parse_combat_key_part(stripped)
+        norm_id = _normalize_segment(enemy_id, "unknown_enemy")
+        has_count = re.search(r"(?:\*|_x)\d+$", stripped) is not None
+        parts.append(f"{norm_id}_x{count}" if has_count else norm_id)
+
+    return "+".join(parts) or "unknown_enemy"
+
+
+def _write_text_atomic(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(text)
+        os.replace(tmp_name, path)
+    except Exception:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+
+
 def _section_heading(category: str, section: str) -> str:
     section_maps = {
         "combat": {
@@ -198,13 +233,16 @@ def _section_heading(category: str, section: str) -> str:
 
 
 def _append_section_line(content: str, heading: str, line: str) -> str:
-    marker = f"## {heading}"
-    if marker not in content:
+    heading_pattern = re.compile(rf"^## {re.escape(heading)}[ \t]*$", re.MULTILINE)
+    match = heading_pattern.search(content)
+    if match is None:
         content = content.rstrip() + f"\n\n## {heading}\n"
+        match = heading_pattern.search(content)
+        assert match is not None
 
-    marker_index = content.index(marker)
-    section_start = content.find("\n", marker_index)
+    section_start = content.find("\n", match.start())
     if section_start == -1:
+        content = content + "\n"
         section_start = len(content)
     else:
         section_start += 1
@@ -217,7 +255,10 @@ def _append_section_line(content: str, heading: str, line: str) -> str:
         return content
 
     updated_section = f"{existing}\n- {line}\n" if existing else f"- {line}\n"
-    return content[:section_start] + updated_section + content[section_end:].lstrip("\n")
+    tail = content[section_end:].lstrip("\n")
+    if tail:
+        updated_section = updated_section + "\n"
+    return content[:section_start] + updated_section + tail
 
 
 def _combat_template(combat_key: str, enemy_ids: list[str]) -> str:
@@ -290,14 +331,20 @@ def _enumerate_paths(
     nodes_by_coord: dict[tuple[int, int], dict[str, Any]],
     start: tuple[int, int],
     seen: set[tuple[int, int]] | None = None,
+    *,
+    max_depth: int = 20,
+    max_paths: int = 128,
 ) -> list[list[dict[str, Any]]]:
     seen = set() if seen is None else set(seen)
-    if start in seen:
+    if start in seen or max_paths <= 0:
         return []
 
     node = nodes_by_coord.get(start)
     if node is None:
         return []
+
+    if len(seen) + 1 >= max_depth:
+        return [[node]]
 
     children = [child for child in _children_keys(node) if child in nodes_by_coord]
     if not children:
@@ -306,8 +353,15 @@ def _enumerate_paths(
     paths: list[list[dict[str, Any]]] = []
     next_seen = seen | {start}
     for child in children:
-        for child_path in _enumerate_paths(nodes_by_coord, child, next_seen):
+        remaining = max_paths - len(paths)
+        if remaining <= 0:
+            break
+        for child_path in _enumerate_paths(
+            nodes_by_coord, child, next_seen, max_depth=max_depth, max_paths=remaining
+        ):
             paths.append([node, *child_path])
+            if len(paths) >= max_paths:
+                break
 
     return paths or [[node]]
 
@@ -336,6 +390,7 @@ class Sts2KnowledgeBase:
     def __init__(self, root_dir: str | Path | None = None) -> None:
         self._root_dir = Path(root_dir) if root_dir is not None else _default_knowledge_root()
         self._root_dir = self._root_dir.expanduser().resolve()
+        self._lock = threading.RLock()
 
     @property
     def root_dir(self) -> Path:
@@ -419,12 +474,13 @@ class Sts2KnowledgeBase:
         if not note:
             raise ValueError("note must not be empty.")
 
-        entry = self.resolve_combat_entry(state, create_if_missing=True)
         heading = _section_heading("combat", section)
         line = self._format_note_line(state, note)
-        updated = _append_section_line(entry.content, heading, line)
-        entry.path.write_text(updated, encoding="utf-8")
-        return self.resolve_combat_entry(state, create_if_missing=False).to_payload()
+        with self._lock:
+            entry = self.resolve_combat_entry(state, create_if_missing=True)
+            updated = _append_section_line(entry.content, heading, line)
+            _write_text_atomic(entry.path, updated)
+            return self.resolve_combat_entry(state, create_if_missing=False).to_payload()
 
     def append_combat_note_by_key(
         self,
@@ -436,12 +492,13 @@ class Sts2KnowledgeBase:
         if not note:
             raise ValueError("note must not be empty.")
 
-        entry = self.resolve_combat_entry_by_key(combat_key, create_if_missing=True)
         heading = _section_heading("combat", section)
         line = f"{_utc_timestamp()} | {note}"
-        updated = _append_section_line(entry.content, heading, line)
-        entry.path.write_text(updated, encoding="utf-8")
-        return self.resolve_combat_entry_by_key(combat_key, create_if_missing=False).to_payload()
+        with self._lock:
+            entry = self.resolve_combat_entry_by_key(combat_key, create_if_missing=True)
+            updated = _append_section_line(entry.content, heading, line)
+            _write_text_atomic(entry.path, updated)
+            return self.resolve_combat_entry_by_key(combat_key, create_if_missing=False).to_payload()
 
     def append_event_note(
         self,
@@ -454,13 +511,14 @@ class Sts2KnowledgeBase:
         if not note:
             raise ValueError("note must not be empty.")
 
-        entry = self.resolve_event_entry(state, create_if_missing=True)
         heading = _section_heading("event", section)
         prefix = f"option_index={option_index} | " if option_index is not None else ""
         line = self._format_note_line(state, prefix + note)
-        updated = _append_section_line(entry.content, heading, line)
-        entry.path.write_text(updated, encoding="utf-8")
-        return self.resolve_event_entry(state, create_if_missing=False).to_payload()
+        with self._lock:
+            entry = self.resolve_event_entry(state, create_if_missing=True)
+            updated = _append_section_line(entry.content, heading, line)
+            _write_text_atomic(entry.path, updated)
+            return self.resolve_event_entry(state, create_if_missing=False).to_payload()
 
     def append_event_note_by_id(
         self,
@@ -473,12 +531,13 @@ class Sts2KnowledgeBase:
         if not note:
             raise ValueError("note must not be empty.")
 
-        entry = self.resolve_event_entry_by_id(event_id, create_if_missing=True)
         heading = _section_heading("event", section)
         line = f"{_utc_timestamp()} | {(prefix + ' | ') if prefix else ''}{note}"
-        updated = _append_section_line(entry.content, heading, line)
-        entry.path.write_text(updated, encoding="utf-8")
-        return self.resolve_event_entry_by_id(event_id, create_if_missing=False).to_payload()
+        with self._lock:
+            entry = self.resolve_event_entry_by_id(event_id, create_if_missing=True)
+            updated = _append_section_line(entry.content, heading, line)
+            _write_text_atomic(entry.path, updated)
+            return self.resolve_event_entry_by_id(event_id, create_if_missing=False).to_payload()
 
     def resolve_combat_entry(self, state: dict[str, Any], create_if_missing: bool) -> KnowledgeEntry:
         combat = _combat_payload(state)
@@ -504,15 +563,15 @@ class Sts2KnowledgeBase:
         create_if_missing: bool,
         enemy_ids: list[str] | None = None,
     ) -> KnowledgeEntry:
-        normalized_key = _normalize_segment(combat_key, "unknown_enemy")
+        normalized_key = _normalize_combat_key(combat_key)
         path = self._root_dir / "combat" / "global" / _combat_group_kind_from_key(normalized_key) / f"{normalized_key}.md"
         resolved_enemy_ids = enemy_ids or _enemy_ids_from_combat_key(normalized_key)
-        if create_if_missing and not path.exists():
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(_combat_template(normalized_key, sorted(resolved_enemy_ids)), encoding="utf-8")
+        with self._lock:
+            if create_if_missing and not path.exists():
+                _write_text_atomic(path, _combat_template(normalized_key, sorted(resolved_enemy_ids)))
 
-        content = path.read_text(encoding="utf-8") if path.exists() else ""
-        return KnowledgeEntry("combat", normalized_key, path, self._root_dir, path.exists(), content)
+            content = path.read_text(encoding="utf-8") if path.exists() else ""
+            return KnowledgeEntry("combat", normalized_key, path, self._root_dir, path.exists(), content)
 
     def resolve_event_entry(self, state: dict[str, Any], create_if_missing: bool) -> KnowledgeEntry:
         event = _event_payload(state)
@@ -533,12 +592,12 @@ class Sts2KnowledgeBase:
             raise ValueError("event_id must not be empty.")
 
         path = self._root_dir / "events" / "global" / f"{normalized_event_id}.md"
-        if create_if_missing and not path.exists():
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(_event_template(normalized_event_id, title), encoding="utf-8")
+        with self._lock:
+            if create_if_missing and not path.exists():
+                _write_text_atomic(path, _event_template(normalized_event_id, title))
 
-        content = path.read_text(encoding="utf-8") if path.exists() else ""
-        return KnowledgeEntry("event", normalized_event_id, path, self._root_dir, path.exists(), content)
+            content = path.read_text(encoding="utf-8") if path.exists() else ""
+            return KnowledgeEntry("event", normalized_event_id, path, self._root_dir, path.exists(), content)
 
     def _build_route_options(self, state: dict[str, Any]) -> list[dict[str, Any]]:
         map_payload = _map_payload(state)

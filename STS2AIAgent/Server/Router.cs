@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Sockets;
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
@@ -576,18 +577,43 @@ internal static class Router
         catch (ApiException ex)
         {
             statusCode = ex.StatusCode;
-            await WriteErrorAsync(response, ex.StatusCode, ex.Code, ex.Message, requestId, ex.Details, ex.Retryable);
+            try
+            {
+                await WriteErrorAsync(response, ex.StatusCode, ex.Code, ex.Message, requestId, ex.Details, ex.Retryable);
+            }
+            catch (Exception writeEx) when (writeEx is HttpListenerException or IOException or SocketException or ObjectDisposedException)
+            {
+                response.Abort();
+            }
+        }
+        catch (Exception ex) when (ex is HttpListenerException or IOException or SocketException or ObjectDisposedException)
+        {
+            response.Abort();
         }
         catch (Exception ex)
         {
             Log.Error($"{LogPrefix} {requestId} Failed: {ex}");
             statusCode = 500;
-            await WriteErrorAsync(response, statusCode, "internal_error", "Unhandled server error.", requestId);
+            try
+            {
+                await WriteErrorAsync(response, statusCode, "internal_error", "Unhandled server error.", requestId);
+            }
+            catch (Exception writeEx) when (writeEx is HttpListenerException or IOException or SocketException or ObjectDisposedException)
+            {
+                response.Abort();
+            }
         }
         finally
         {
             Log.Info($"{LogPrefix} {requestId} Completed {statusCode} in {stopwatch.ElapsedMilliseconds}ms");
-            await response.CompleteAsync();
+            try
+            {
+                await response.CompleteAsync();
+            }
+            catch (Exception)
+            {
+                response.Abort();
+            }
         }
     }
 

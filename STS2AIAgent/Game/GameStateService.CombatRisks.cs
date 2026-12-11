@@ -155,6 +155,8 @@ internal static partial class GameStateService
         // the flag still false. Read live rather than from the payload because the exact poison total
         // (Accelerant multiplies the trigger count, every damage modifier applies) only exists on the
         // model.
+        var constrictDamage = 0;
+        var unblockablePowerDamage = 0;
         foreach (var power in playerCreature.Powers)
         {
             // Player-side Doom resolves after turn-end orb passives, if the fight is still going.
@@ -194,6 +196,18 @@ internal static partial class GameStateService
                 MagicBombPower magicBomb => SafeReadNullableInt(() => magicBomb.Amount),
                 _ => null
             };
+            if (riskId != null && damage is > 0)
+            {
+                if (blockable)
+                {
+                    constrictDamage += damage.Value;
+                }
+                else
+                {
+                    unblockablePowerDamage += damage.Value;
+                }
+            }
+
             var damageAfterBlock = blockable
                 ? Math.Max(0, damage.GetValueOrDefault() - effectiveBlock)
                 : damage.GetValueOrDefault();
@@ -219,6 +233,25 @@ internal static partial class GameStateService
                 player_block = player.block,
                 power_id = SafeReadString(() => power.Id.Entry),
                 power_amount = SafeReadNullableInt(() => power.Amount)
+            });
+        }
+
+        // Combined damage across enemy intents and end-of-turn/next-turn powers: block only absorbs
+        // blockable sources once, so non-lethal individual sources can still be lethal together.
+        var combinedTotal = incomingDamage + constrictDamage + unblockablePowerDamage;
+        var combinedAfterBlock = Math.Max(0, incomingDamage + constrictDamage - effectiveBlock) + unblockablePowerDamage;
+        if (risks.Count == 0 && combinedTotal > 0 && combinedAfterBlock >= player.current_hp)
+        {
+            risks.Add(new CombatLethalRiskPayload
+            {
+                risk_id = "combined_damage",
+                source = "enemy_intents_and_player_powers",
+                will_kill_player = true,
+                reason = "Combined enemy intent, Constrict, and unblockable end-of-turn/next-turn power damage after current block (including Frost orb passive block) is at least current HP.",
+                incoming_damage = combinedTotal,
+                damage_after_block = combinedAfterBlock,
+                player_hp = player.current_hp,
+                player_block = effectiveBlock
             });
         }
 

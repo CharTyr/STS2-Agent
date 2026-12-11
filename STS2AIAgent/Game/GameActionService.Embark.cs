@@ -264,7 +264,7 @@ internal static partial class GameActionService
                 screen
             }, retryable: true);
 
-        var previousCharacterId = lobby.LocalPlayer.character.Id.Entry;
+        var previousCharacterId = lobby.LocalPlayer.character?.Id.Entry ?? string.Empty;
         var currentCharacterId = characters[request.option_index.Value].Id.Entry;
         paginator.SetIndex(request.option_index.Value);
         var stable = await WaitForMultiplayerLobbyCharacterSelectionTransitionAsync(scene, currentCharacterId, previousCharacterId, TimeSpan.FromSeconds(5));

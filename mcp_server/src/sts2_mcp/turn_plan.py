@@ -145,7 +145,11 @@ def _play_card(step: PlanStep, root: dict, require_cid: bool) -> StepResolution:
     ] if isinstance(raw_targets, list) else []
     if not targets:
         return StepResolution(action, index, None, None, None)
-    standing = [target for target in targets if _enemy_standing(root, target)]
+    is_player_target = _is_player_target(card)
+    standing = [
+        target for target in targets
+        if (_player_standing(root, target) if is_player_target else _enemy_standing(root, target))
+    ]
     if step.target_index is not None:
         if step.target_index in standing:
             return StepResolution(action, index, step.target_index, None, None)
@@ -343,6 +347,25 @@ def _enemy_standing(root: dict, index: int) -> bool:
     for enemy in enemies:
         if isinstance(enemy, dict) and _read_int(enemy, "i") == index:
             return _read_bool(enemy, "alive") is True and _read_bool(enemy, "hittable") is True
+    return False
+
+def _is_player_target(card: dict) -> bool:
+    target = _read_string(card, "target") or _read_string(card, "target_index_space")
+    return target is not None and target.lower() in {"player", "players", "ally", "anyally", "anyplayer"}
+
+def _player_standing(root: dict, index: int) -> bool:
+    combat = root.get("combat")
+    players = combat.get("players") if isinstance(combat, dict) else None
+    if not isinstance(players, list):
+        return True
+    for player in players:
+        if not isinstance(player, dict):
+            continue
+        slot = _read_int(player, "slot_index")
+        if slot is None:
+            slot = _read_int(player, "i")
+        if slot == index:
+            return _read_bool(player, "is_alive") is not False and _read_bool(player, "alive") is not False
     return False
 
 def _player_hp(root: dict) -> int | None:

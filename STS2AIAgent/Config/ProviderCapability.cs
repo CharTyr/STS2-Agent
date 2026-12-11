@@ -101,6 +101,9 @@ internal static class ProviderCapability
             settings.ModelTests.Add(record);
         }
 
+        settings.ModelTests.RemoveAll(item =>
+            item == null || (!ReferenceEquals(item, record) && string.Equals(item.ModelId, model.Model.Id, StringComparison.OrdinalIgnoreCase)));
+
         var changed = !string.Equals(read(record), Unsupported, StringComparison.OrdinalIgnoreCase);
         write(record, Unsupported);
         record.ProbeVersion = ProbeVersion;

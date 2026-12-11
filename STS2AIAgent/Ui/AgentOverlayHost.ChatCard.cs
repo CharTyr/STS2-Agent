@@ -35,6 +35,10 @@ internal sealed partial class AgentOverlayHost
     /// <summary>The reasoning switch: whether "thought" turns are shown and recorded at all.</summary>
     private CheckBox? _showThinking;
 
+    /// <summary>Live option combos beside the chat box, resynced on refresh so Settings edits never drift.</summary>
+    private OptionButton? _chatReplyLanguageCombo;
+    private OptionButton? _chatThinkingIntensityCombo;
+
     /// <summary>The conversation's redraw-only-on-change wrapper. See <see cref="RichLog"/>.</summary>
     private RichLog? _chatLogView;
 
@@ -74,9 +78,7 @@ internal sealed partial class AgentOverlayHost
         _attachShot.Toggled += _ => PersistChatFlags();
         _showThinking.Toggled += on =>
         {
-            var next = CloneSettings(AgentRuntime.Instance.Settings);
-            next.ShowThinkingInChat = on;
-            AgentRuntime.Instance.SaveSettings(next);
+            TrySaveImmediateSettings(next => next.ShowThinkingInChat = on);
             // The switch decides what the log draws, so the log redraws on the spot rather than on the
             // next turn: a player who turns reasoning on and sees nothing happen reads it as broken.
             RefreshChatLog();
@@ -126,10 +128,10 @@ internal sealed partial class AgentOverlayHost
         SelectComboByMetadata(language, settings.ReplyLanguage);
         language.ItemSelected += index =>
         {
-            var next = CloneSettings(AgentRuntime.Instance.Settings);
-            next.ReplyLanguage = language.GetItemMetadata((int)index).AsString();
-            AgentRuntime.Instance.SaveSettings(next);
+            var chosen = language.GetItemMetadata((int)index).AsString();
+            TrySaveImmediateSettings(next => next.ReplyLanguage = chosen, syncCompanion: true);
         };
+        _chatReplyLanguageCombo = language;
 
         // Thinking intensity belongs to the main model now that one model chats and plays; the combo
         // edits that model's own field, which is what the loop reads on the next request.
@@ -137,14 +139,22 @@ internal sealed partial class AgentOverlayHost
         var intensity = ChoiceCombo(ThinkingChoices.Intensities(), mainModel?.ThinkingIntensity ?? settings.ThinkingIntensity);
         intensity.ItemSelected += index =>
         {
-            var next = CloneSettings(AgentRuntime.Instance.Settings);
-            var target = next.FindModel(next.ConversationModelId);
-            if (target != null)
+            var chosen = intensity.GetItemMetadata((int)index).AsString();
+            var saved = TrySaveImmediateSettings(next =>
             {
-                target.ThinkingIntensity = intensity.GetItemMetadata((int)index).AsString();
-                AgentRuntime.Instance.SaveSettings(next);
+                next.ThinkingIntensity = chosen;
+                var target = next.FindModel(next.ConversationModelId);
+                if (target != null)
+                {
+                    target.ThinkingIntensity = chosen;
+                }
+            }, syncCompanion: true);
+            if (saved)
+            {
+                SyncModelEditorThinkingIntensity(AgentRuntime.Instance.Settings.ConversationModelId, chosen);
             }
         };
+        _chatThinkingIntensityCombo = intensity;
 
         // One label/drop-down pair per row. All four in one row measured a 457 px minimum inside the
         // 440 px panel (two Wrapped labels floor at 120 px each), which widened the whole play page and
@@ -154,6 +164,51 @@ internal sealed partial class AgentOverlayHost
         rows.AddChild(UiFactory.Row(UiFactory.Wrapped(Loc.T("回复语言"), 12), language));
         rows.AddChild(UiFactory.Row(UiFactory.Wrapped(Loc.T("思考强度"), 12), intensity));
         return rows;
+    }
+
+    private bool TrySaveImmediateSettings(Action<AgentSettings> mutate, bool syncCompanion = false)
+    {
+        try
+        {
+            var next = CloneSettings(AgentRuntime.Instance.Settings);
+            mutate(next);
+            AgentRuntime.Instance.SaveSettings(next);
+            if (syncCompanion) _ = SaveSettingsAndSyncJevAsync();
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            WarnOnce("immediate settings save failed", ex);
+            if (_saveStatus != null) _saveStatus.Text = FormatSettingsNotice();
+            RefreshDynamic();
+            return false;
+        }
+    }
+
+    private void SyncModelEditorThinkingIntensity(string? modelId, string intensity)
+    {
+        if (string.IsNullOrWhiteSpace(modelId)) return;
+        var editor = _modelEditors.FirstOrDefault(e => string.Equals(e.Id, modelId, StringComparison.OrdinalIgnoreCase));
+        if (editor == null || !GodotObject.IsInstanceValid(editor.ThinkingIntensity)) return;
+        var wasRebuilding = _rebuildingSettings;
+        _rebuildingSettings = true;
+        try { SelectComboByMetadata(editor.ThinkingIntensity, intensity); }
+        finally { _rebuildingSettings = wasRebuilding; }
+    }
+
+    private void RefreshChatOptions()
+    {
+        var settings = AgentRuntime.Instance.Settings;
+        if (_chatReplyLanguageCombo != null && GodotObject.IsInstanceValid(_chatReplyLanguageCombo))
+        {
+            SelectComboByMetadata(_chatReplyLanguageCombo, settings.ReplyLanguage);
+        }
+
+        if (_chatThinkingIntensityCombo != null && GodotObject.IsInstanceValid(_chatThinkingIntensityCombo))
+        {
+            var mainModel = settings.FindModel(settings.ConversationModelId);
+            SelectComboByMetadata(_chatThinkingIntensityCombo, mainModel?.ThinkingIntensity ?? settings.ThinkingIntensity);
+        }
     }
 
     /// <summary>
@@ -168,6 +223,7 @@ internal sealed partial class AgentOverlayHost
     /// </remarks>
     private void RefreshChatLog()
     {
+        RefreshChatOptions();
         if (_chatLogView == null)
         {
             return;

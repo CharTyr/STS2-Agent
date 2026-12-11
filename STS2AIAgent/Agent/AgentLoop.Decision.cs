@@ -164,6 +164,10 @@ internal sealed partial class AgentLoop
                 // A slow or rejected Jev decision, or a configured pacing wait, must not hand the LLM its old frame.
                 stateJson = await _bridge.GetCompactStateJsonAsync(cancellationToken);
                 checkState?.Invoke(stateJson);
+                if (settings.NonCombatOnlyEnabled && NonCombatOnlyPolicy.IsCombatSnapshot(stateJson))
+                {
+                    return WithJevReceipt(WaitForCombat(Receipt()), pending);
+                }
             }
             reportPhase?.Invoke(PlayPhases.RequestingModel);
             // Order is the cache contract: everything that does not change between two decisions on the

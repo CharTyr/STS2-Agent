@@ -82,6 +82,10 @@ public sealed class HttpServer
                 Unavailable = ex.Message;
                 throw new StartupException("The configured local API port is unavailable.", ex);
             }
+            catch (InvalidOperationException ex)
+            {
+                Log.Warn($"{LogPrefix} HTTP.sys could not bind a loopback port ({ex.Message}); using the loopback socket transport.");
+            }
 
             try
             {

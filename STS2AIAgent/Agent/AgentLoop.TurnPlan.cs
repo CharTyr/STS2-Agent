@@ -66,12 +66,13 @@ internal sealed partial class AgentLoop
             return Receipt(TurnPlanStopReasons.Unsettled);
         }
 
-        using var baseline = JsonDocument.Parse(planStateJson);
-        if (!baseline.RootElement.TryGetProperty("screen", out var screen) || screen.GetString() != "COMBAT")
-            return Receipt(TurnPlanStopReasons.IllegalAction);
         var stop = TurnPlanStopReasons.Completed;
         try
         {
+            using var baseline = JsonDocument.Parse(planStateJson);
+            if (!baseline.RootElement.TryGetProperty("screen", out var screen) || screen.GetString() != "COMBAT")
+                return Receipt(TurnPlanStopReasons.IllegalAction);
+
             foreach (var step in plan.Then)
             {
                 token.ThrowIfCancellationRequested();
@@ -212,6 +213,11 @@ internal sealed partial class AgentLoop
             ex.Receipt ??= Receipt(TurnPlanStopReasons.Rejected);
             throw;
         }
+        catch (Exception)
+        {
+            lastUnsettled = true;
+            stop = TurnPlanStopReasons.Unsettled;
+        }
 
         return Receipt(stop);
     }
@@ -219,13 +225,13 @@ internal sealed partial class AgentLoop
     private async Task WaitSpectatorDwellAsync(
         AgentSettings currentSettings,
         string action,
-        string? mode,
+        bool isChat,
         CancellationToken cancellationToken)
     {
         if (currentSettings.SpectatorHighlightMs <= 0
             || !string.Equals(currentSettings.HudMode, AgentSettings.HudFull, StringComparison.Ordinal)
             || InstanceRole.IsCompanion
-            || string.Equals(mode, "chat", StringComparison.Ordinal)
+            || isChat
             || action is not ("play_card" or "use_potion"))
         {
             return;

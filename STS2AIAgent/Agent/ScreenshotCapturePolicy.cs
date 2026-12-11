@@ -163,15 +163,15 @@ internal sealed class ScreenshotCapturePolicy
             }
 
             var budget = remaining < FrameBudget ? remaining : FrameBudget;
-            if (!await host.TryWaitForRenderedFrameAsync(budget, cancellationToken).ConfigureAwait(true))
+            var gotFrame = await host.TryWaitForRenderedFrameAsync(budget, cancellationToken).ConfigureAwait(true);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!gotFrame)
             {
                 _logWarning?.Invoke(
                     "Screenshot dropped: no rendered frame arrived within " + budget.TotalMilliseconds.ToString("0")
                     + " ms; the overlay is being restored without reading a stale frame.");
                 return false;
             }
-
-            cancellationToken.ThrowIfCancellationRequested();
         }
 
         _logInfo?.Invoke("Screenshot captured after " + FramesToSettleAfterHide + " drawn frames.");

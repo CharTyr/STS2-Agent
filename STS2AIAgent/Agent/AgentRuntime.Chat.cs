@@ -67,6 +67,11 @@ internal sealed partial class AgentRuntime
                 RecordTurnReceipt(ex.Receipt, recordBudget: true);
                 throw;
             }
+            catch (AutoPlayStoppedException ex)
+            {
+                if (ex.Receipt != null) RecordTurnReceipt(ex.Receipt, recordBudget: true);
+                throw;
+            }
             catch (NonCombatOnlyYieldException ex)
             {
                 if (ex.Receipt != null)

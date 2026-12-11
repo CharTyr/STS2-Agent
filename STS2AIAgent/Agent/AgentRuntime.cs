@@ -697,6 +697,11 @@ internal sealed partial class AgentRuntime
                 RecordTurnReceipt(ex.Receipt, recordBudget: true);
                 throw;
             }
+            catch (AutoPlayStoppedException ex)
+            {
+                if (ex.Receipt != null) RecordTurnReceipt(ex.Receipt, recordBudget: true);
+                throw;
+            }
             finally
             {
                 ClearLiveThought(); // A failed single step must not leave its partial reasoning up.

@@ -8,7 +8,7 @@ import socket
 import time
 from dataclasses import dataclass
 from typing import Any, Callable, Iterable, Iterator, TypeVar
-from urllib import error, request
+from urllib import error, parse, request
 
 from .client_actions import Sts2ActionMethods
 from .discovery import discover_base_url
@@ -190,7 +190,7 @@ class Sts2Client(Sts2ActionMethods):
             ) from exc
 
     def get_game_data_collection(self, collection: str) -> Any:
-        return self._request("GET", f"/data/{collection}", expect_object_data=False)
+        return self._request("GET", f"/data/{parse.quote(collection, safe='')}", expect_object_data=False)
 
     def iter_events(
         self,
@@ -214,7 +214,7 @@ class Sts2Client(Sts2ActionMethods):
             if deadline is not None:
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
-                    raise socket.timeout("timed out")
+                    return
                 timeout = min(timeout, remaining)
             with request.urlopen(http_request, timeout=timeout) as response:
                 stream_opened = True
@@ -283,31 +283,19 @@ class Sts2Client(Sts2ActionMethods):
                 body = b""
             raise self._build_api_error(exc.code, body) from exc
         except error.URLError as exc:
+            details: dict[str, Any] = {"reason": str(exc.reason), "path": "/events/stream"}
+            if isinstance(exc.reason, (TimeoutError, socket.timeout)):
+                details["kind"] = "connect_timeout"
             raise Sts2ApiError(
-                status_code=0,
-                code="connection_error",
-                message=(
-                    f"Cannot reach STS2 mod event stream at {self._base_url}. "
-                    "Ensure the game is running and the mod is loaded."
-                ),
-                details={"reason": str(exc.reason), "path": "/events/stream"},
-                retryable=True,
+                status_code=0, code="connection_error", retryable=True, details=details,
+                message=f"Cannot reach STS2 mod event stream at {self._base_url}. Ensure the game is running and the mod is loaded.",
             ) from exc
         except (TimeoutError, socket.timeout) as exc:
             raise Sts2ApiError(
-                status_code=0,
-                code="connection_error",
-                message=(
-                    f"Timed out {'reading' if stream_opened else 'connecting to'} "
-                    f"the STS2 mod event stream at {self._base_url}."
-                ),
-                details={
-                    "reason": str(exc), "path": "/events/stream",
-                    "kind": "read_timeout" if stream_opened else "connect_timeout",
-                },
-                retryable=True,
+                status_code=0, code="connection_error", retryable=True,
+                message=f"Timed out {'reading' if stream_opened else 'connecting to'} the STS2 mod event stream at {self._base_url}.",
+                details={"reason": str(exc), "path": "/events/stream", "kind": "read_timeout" if stream_opened else "connect_timeout"},
             ) from exc
-
         except (OSError, http.client.HTTPException) as exc:
             # A reset or truncated chunk can occur after the stream has opened. Keep the same
             # structured error contract so wait_until_actionable can fall back to state polling.
@@ -354,10 +342,10 @@ class Sts2Client(Sts2ActionMethods):
                 # Idle read/deadline timeouts on an opened stream stay inside this wait.
                 # Transport failures never opened the stream and must surface immediately
                 # so wait_until_actionable can poll /state.
-                if time.monotonic() >= deadline:
-                    return None
                 if (exc.details or {}).get("kind") != "read_timeout":
                     raise
+                if time.monotonic() >= deadline:
+                    return None
 
     def execute_action(
         self,
@@ -625,7 +613,12 @@ class Sts2Client(Sts2ActionMethods):
     @staticmethod
     def _build_api_error(status_code: int, response_body: bytes) -> Sts2ApiError:
         envelope = parse(response_body, status_code=status_code)
-        assert envelope.error is not None
+        if envelope.error is None:
+            return Sts2ApiError(
+                status_code=status_code,
+                code="invalid_response",
+                message="HTTP error response incorrectly declared ok=true.",
+            )
         return Sts2Client._api_error_from_envelope(status_code, envelope.error)
 
     @staticmethod

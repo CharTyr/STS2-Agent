@@ -193,22 +193,24 @@ class SessionStateDedup:
         return {**result, "state": self.apply_to_state(state, full_state=False)}
 
     def apply_to_act_result(self, result: Any, *, raw_state: bool = False) -> Any:
-        if raw_state or not isinstance(result, dict) or "error" in result:
+        if raw_state or not isinstance(result, dict):
+            return result
+        has_error = "error" in result
+        if has_error and not isinstance(result.get("reconciliation"), dict) and not isinstance(result.get("plan"), dict):
             return result
         out = dict(result)
-        if isinstance(out.get("plan"), dict):
+        if not has_error and isinstance(out.get("plan"), dict):
             final_state = out.get("final_state")
             if isinstance(final_state, dict):
                 out["final_state"] = self.apply_to_state(final_state, full_state=False)
                 out.pop("state", None)
             elif isinstance(out.get("state"), dict):
                 out["state"] = self.apply_to_state(out["state"], full_state=False)
-            return out
-
-        if isinstance(out.get("state"), dict):
-            out["state"] = self.apply_to_state(out["state"], full_state=False)
-            if isinstance(out.get("previous"), dict) and "state" in out["previous"]:
-                out["previous"] = {k: v for k, v in out["previous"].items() if k != "state"}
+        elif not has_error:
+            if isinstance(out.get("state"), dict):
+                out["state"] = self.apply_to_state(out["state"], full_state=False)
+                if isinstance(out.get("previous"), dict) and "state" in out["previous"]:
+                    out["previous"] = {k: v for k, v in out["previous"].items() if k != "state"}
 
         recon = out.get("reconciliation")
         if isinstance(recon, dict) and isinstance(recon.get("state"), dict):
@@ -216,6 +218,27 @@ class SessionStateDedup:
                 **recon,
                 "state": self.apply_to_state(recon["state"], full_state=False),
             }
+
+        plan = out.get("plan")
+        if isinstance(plan, dict) and isinstance(plan.get("steps"), list):
+            new_steps = []
+            changed = False
+            for step in plan["steps"]:
+                if isinstance(step, dict):
+                    step_recon = step.get("reconciliation")
+                    if isinstance(step_recon, dict) and isinstance(step_recon.get("state"), dict):
+                        new_steps.append({
+                            **step,
+                            "reconciliation": {
+                                **step_recon,
+                                "state": self.apply_to_state(step_recon["state"], full_state=False),
+                            },
+                        })
+                        changed = True
+                        continue
+                new_steps.append(step)
+            if changed:
+                out["plan"] = {**plan, "steps": new_steps}
         return out
 
     def apply_to_decide_result(self, result: Any) -> Any:
