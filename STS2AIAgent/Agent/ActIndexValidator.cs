@@ -295,7 +295,7 @@ internal static class ActIndexValidator
 
             foreach (var item in array.EnumerateArray())
             {
-                if (item.ValueKind == JsonValueKind.Object && TryReadIndex(item, out var index) && IsUsable(item))
+                if (item.ValueKind == JsonValueKind.Object && TryReadIndex(item, out var index) && IsUsable(action, item))
                 {
                     usable.Add(index);
                 }
@@ -322,13 +322,24 @@ internal static class ActIndexValidator
     }
 
     /// <summary>Whether a list entry can be chosen: not unplayable, locked, disabled, empty or unclaimable.</summary>
-    private static bool IsUsable(JsonElement item)
+    private static bool IsUsable(string action, JsonElement item)
     {
         static bool IsFalse(JsonElement item, string name) =>
             item.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.False;
 
+        if (string.Equals(action, "discard_potion", StringComparison.OrdinalIgnoreCase))
+        {
+            if (IsFalse(item, "discard") || ReadLockedFlag(item))
+            {
+                return false;
+            }
+
+            return !item.TryGetProperty("potion_id", out var discardPotion) || discardPotion.ValueKind == JsonValueKind.String;
+        }
+
         if (IsFalse(item, "playable") || IsFalse(item, "enabled") || IsFalse(item, "usable") || IsFalse(item, "claimable")
-            || IsFalse(item, "affordable") || IsFalse(item, "stocked") || ReadLockedFlag(item))
+            || IsFalse(item, "affordable") || IsFalse(item, "stocked") || IsFalse(item, "available")
+            || IsFalse(item, "actionable") || ReadLockedFlag(item))
         {
             return false;
         }

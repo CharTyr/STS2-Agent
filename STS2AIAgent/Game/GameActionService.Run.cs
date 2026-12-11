@@ -270,6 +270,7 @@ internal static partial class GameActionService
         }
 
         var selectedNode = availableNodes[request.option_index.Value];
+        var previousRoom = runState?.CurrentRoom;
         var roomEntered = false;
         var isMultiplayerVote = runState != null && RunManager.Instance.NetService.Type.IsMultiplayer() && runState.Players.Count > 1;
 
@@ -299,9 +300,9 @@ internal static partial class GameActionService
             }
 
             var stable = isMultiplayerVote
-                ? await WaitForMultiplayerMapVoteOrTransitionAsync(selectedNode.Point.coord, TimeSpan.FromSeconds(10), () => roomEntered)
-                : await WaitForMapTransitionAsync(TimeSpan.FromSeconds(10), () => roomEntered);
-            var roomStarted = HasEnteredMapDestination(() => roomEntered);
+                ? await WaitForMultiplayerMapVoteOrTransitionAsync(selectedNode.Point.coord, TimeSpan.FromSeconds(10), () => roomEntered, previousRoom)
+                : await WaitForMapTransitionAsync(TimeSpan.FromSeconds(10), () => roomEntered, previousRoom);
+            var roomStarted = HasEnteredMapDestination(() => roomEntered, previousRoom);
 
             return new ActionResponsePayload
             {
@@ -325,7 +326,8 @@ internal static partial class GameActionService
     private static async Task<bool> WaitForMultiplayerMapVoteOrTransitionAsync(
         MapCoord targetCoord,
         TimeSpan timeout,
-        Func<bool> roomEntered)
+        Func<bool> roomEntered,
+        AbstractRoom? previousRoom)
     {
         if (NGame.Instance == null)
         {
@@ -337,16 +339,19 @@ internal static partial class GameActionService
         {
             await GameThread.WaitForNextFrameAsync();
 
-            if (HasEnteredMapDestination(roomEntered) || IsLocalMapVoteRegistered(targetCoord))
+            if (HasEnteredMapDestination(roomEntered, previousRoom) || IsLocalMapVoteRegistered(targetCoord))
             {
                 return true;
             }
         }
 
-        return HasEnteredMapDestination(roomEntered) || IsLocalMapVoteRegistered(targetCoord);
+        return HasEnteredMapDestination(roomEntered, previousRoom) || IsLocalMapVoteRegistered(targetCoord);
     }
 
-    private static async Task<bool> WaitForMapTransitionAsync(TimeSpan timeout, Func<bool> roomEntered)
+    private static async Task<bool> WaitForMapTransitionAsync(
+        TimeSpan timeout,
+        Func<bool> roomEntered,
+        AbstractRoom? previousRoom)
     {
         if (NGame.Instance == null)
         {
@@ -358,18 +363,18 @@ internal static partial class GameActionService
         {
             await GameThread.WaitForNextFrameAsync();
 
-            if (IsMapTransitionStable(roomEntered))
+            if (IsMapTransitionStable(roomEntered, previousRoom))
             {
                 return true;
             }
         }
 
-        return IsMapTransitionStable(roomEntered);
+        return IsMapTransitionStable(roomEntered, previousRoom);
     }
 
-    private static bool IsMapTransitionStable(Func<bool> roomEntered)
+    private static bool IsMapTransitionStable(Func<bool> roomEntered, AbstractRoom? previousRoom)
     {
-        if (!HasEnteredMapDestination(roomEntered))
+        if (!HasEnteredMapDestination(roomEntered, previousRoom))
         {
             return false;
         }
@@ -384,15 +389,15 @@ internal static partial class GameActionService
         return IsStableScreenState(currentScreen, allowMapScreen: false);
     }
 
-    private static bool HasEnteredMapDestination(Func<bool> roomEntered)
+    private static bool HasEnteredMapDestination(Func<bool> roomEntered, AbstractRoom? previousRoom)
     {
         if (roomEntered())
         {
             return true;
         }
 
-        var runState = RunManager.Instance.DebugOnlyGetState();
-        return runState?.CurrentRoom is not null && runState.CurrentRoom is not MapRoom;
+        var currentRoom = RunManager.Instance.DebugOnlyGetState()?.CurrentRoom;
+        return currentRoom is not null && currentRoom is not MapRoom && !ReferenceEquals(currentRoom, previousRoom);
     }
 
     private static bool IsLocalMapVoteRegistered(MapCoord targetCoord)

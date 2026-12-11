@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace STS2AIAgent.Config;
 
 /// <summary>
@@ -66,6 +68,7 @@ internal sealed partial class AgentSettings
     /// provider's own default. It is a per-response limit, not the session spend cap
     /// (<see cref="MaxSessionTokens"/>).
     /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.Never)]
     public int? MaxOutputTokens { get; set; } = DefaultMaxOutputTokens;
 
     public const int DefaultMaxOutputTokens = 8192;

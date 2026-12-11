@@ -15,6 +15,7 @@ imported, so none of this needs a running mod.
 
 from __future__ import annotations
 
+import re
 import threading
 from typing import Any, Callable
 
@@ -322,10 +323,15 @@ def _reset_game_data_cache() -> None:
         _GAME_DATA_INDEXES.clear()
 
 
+def _validate_collection_name(collection: str) -> str:
+    normalized = _normalize_collection_name(collection)
+    if not normalized or not re.fullmatch(r"[a-z0-9_-]+", normalized):
+        raise KeyError(f"Unknown game data collection: {collection!r}")
+    return normalized
+
+
 def _load_game_data_collection(collection: str) -> Any:
-    normalized = collection.strip()
-    if not normalized:
-        raise KeyError("Unknown game data collection: ''")
+    normalized = _validate_collection_name(collection)
 
     with _GAME_DATA_LOCK:
         if normalized in _GAME_DATA_COLLECTIONS:
@@ -494,12 +500,13 @@ def _add_case_insensitive_item_id(index: dict[str, Any], item_id: str, item: Any
 
 def _ensure_game_data_index(collection: str) -> dict[str, Any]:
     """Return a map of id -> item for a collection (builds index on first use)."""
+    normalized = _validate_collection_name(collection)
     with _GAME_DATA_LOCK:
-        cached_index = _GAME_DATA_INDEXES.get(collection)
+        cached_index = _GAME_DATA_INDEXES.get(normalized)
         if cached_index is not None:
             return cached_index
 
-    items = _load_game_data_collection(collection)
+    items = _load_game_data_collection(normalized)
     if isinstance(items, dict):
         index = {}
         for raw_id, item in items.items():
@@ -507,6 +514,8 @@ def _ensure_game_data_index(collection: str) -> dict[str, Any]:
     elif isinstance(items, list):
         index = {}
         for item in items:
+            if not isinstance(item, dict):
+                continue
             item_id = ""
             for key in KNOWN_ITEM_ID_KEYS:
                 candidate = item.get(key)
@@ -517,18 +526,21 @@ def _ensure_game_data_index(collection: str) -> dict[str, Any]:
                 continue
             _add_case_insensitive_item_id(index=index, item_id=item_id, item=item)
     else:
-        raise TypeError(f"Unsupported data type for collection {collection!r}: {type(items)}")
+        raise TypeError(f"Unsupported data type for collection {normalized!r}: {type(items)}")
 
     with _GAME_DATA_LOCK:
-        cached_index = _GAME_DATA_INDEXES.get(collection)
+        cached_index = _GAME_DATA_INDEXES.get(normalized)
         if cached_index is not None:
             return cached_index
-        _GAME_DATA_INDEXES[collection] = index
+        _GAME_DATA_INDEXES[normalized] = index
         return index
 
 
 def _lookup_game_data_item(index: dict[str, Any], item_id: str) -> Any:
-    return index.get(item_id) or index.get(item_id.upper()) or index.get(item_id.lower())
+    key = (item_id or "").strip()
+    if not key:
+        return None
+    return index.get(key) or index.get(key.upper()) or index.get(key.lower())
 
 
 def _build_game_data_tool_error(collection: str, exc: Exception) -> dict[str, Any]:
@@ -592,7 +604,8 @@ def get_game_data_items_fields(collection: str, item_ids: str, fields: str | Non
     - `item_ids`: comma-separated ids.
     - `fields`: comma-separated top-level keys. Empty or `None` returns full items.
     """
-    if not item_ids:
+    _validate_collection_name(collection)
+    if not item_ids or not item_ids.strip():
         return {}
 
     index = _ensure_game_data_index(collection)

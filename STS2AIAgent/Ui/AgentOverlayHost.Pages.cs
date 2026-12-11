@@ -196,10 +196,7 @@ internal sealed partial class AgentOverlayHost
             AgentRuntime.Instance.Settings.DualLayerSoloEnabled);
         _dualLayerSoloCheck.Toggled += on =>
         {
-            var next = CloneSettings(AgentRuntime.Instance.Settings);
-            next.DualLayerSoloEnabled = on;
-            AgentRuntime.Instance.SaveSettings(next);
-            RefreshDynamic();
+            if (TrySaveImmediateSettings(next => next.DualLayerSoloEnabled = on)) RefreshDynamic();
         };
         section.AddChild(_dualLayerSoloCheck);
 
@@ -214,11 +211,7 @@ internal sealed partial class AgentOverlayHost
             AgentRuntime.Instance.Settings.NonCombatOnlyEnabled);
         _nonCombatOnlyCheck.Toggled += on =>
         {
-            var next = CloneSettings(AgentRuntime.Instance.Settings);
-            next.NonCombatOnlyEnabled = on;
-            AgentRuntime.Instance.SaveSettings(next);
-            _ = SaveSettingsAndSyncJevAsync();
-            RefreshDynamic();
+            if (TrySaveImmediateSettings(next => next.NonCombatOnlyEnabled = on, syncCompanion: true)) RefreshDynamic();
         };
         return HelpCard.Build(
             "play.combat",
@@ -297,10 +290,7 @@ internal sealed partial class AgentOverlayHost
         _companionMode.Select(AgentRuntime.Instance.Settings.CompanionControlMode == "external" ? 1 : 0);
         _companionMode.ItemSelected += index =>
         {
-            var next = CloneSettings(AgentRuntime.Instance.Settings);
-            next.CompanionControlMode = index == 1 ? "external" : "autoplay";
-            AgentRuntime.Instance.SaveSettings(next);
-            RefreshDynamic();
+            if (TrySaveImmediateSettings(next => next.CompanionControlMode = index == 1 ? "external" : "autoplay")) RefreshDynamic();
         };
         page.AddChild(Labeled(Loc.T("队友模式"), _companionMode));
         _sessionHeadline = UiFactory.Label(Loc.T("状态：-"), UiFactory.FontTitle);
@@ -318,10 +308,7 @@ internal sealed partial class AgentOverlayHost
         _companionChoiceToggle = UiFactory.Check(Loc.T("手动选队友角色"), !AgentRuntime.Instance.Settings.CompanionAutoSelectCharacter);
         _companionChoiceToggle.Toggled += on =>
         {
-            var settings = CloneSettings(AgentRuntime.Instance.Settings);
-            settings.CompanionAutoSelectCharacter = !on;
-            AgentRuntime.Instance.SaveSettings(settings);
-            RefreshDynamic();
+            if (TrySaveImmediateSettings(settings => { settings.CompanionAutoSelectCharacter = !on; })) RefreshDynamic();
         };
         // Wrapped, not Label: this is a full sentence, and an unwrapped label reports its whole line as
         // its minimum width -- measured live on 2026-09-21 at 659 pixels, which pushed the panel's

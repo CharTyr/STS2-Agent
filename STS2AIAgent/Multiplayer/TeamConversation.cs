@@ -9,12 +9,61 @@ internal sealed class TeamConversation
     public const int MaxMessageLength = 2000;
     private readonly object _gate = new();
     private readonly List<Turn> _turns = new();
+    private bool _scopeObserved;
+    private string? _combatScope;
 
-    private readonly record struct Turn(string Role, string Text, TeamIntent? Intent);
+    private readonly record struct Turn(string Role, string Text, TeamIntent? Intent, string? CombatScope);
 
     public IReadOnlyList<ChatTurn> Snapshot()
     {
         lock (_gate) return _turns.Select(turn => new ChatTurn { Role = turn.Role, Text = turn.Text }).ToArray();
+    }
+
+    /// <summary>
+    /// Updates the current combat-turn scope so single-turn targeting signals (<c>focus_fire</c> and
+    /// <c>target_announce</c>) expire automatically on the next turn or once combat ends.
+    /// </summary>
+    public void ObserveCombatScope(string? combatScope)
+    {
+        lock (_gate)
+        {
+            _scopeObserved = true;
+            _combatScope = string.IsNullOrWhiteSpace(combatScope) ? null : combatScope.Trim();
+        }
+    }
+
+    public static string? CombatScopeFromStateJson(string? stateJson)
+    {
+        if (string.IsNullOrWhiteSpace(stateJson)) return null;
+        try
+        {
+            using var doc = JsonDocument.Parse(stateJson);
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object) return null;
+            if (!root.TryGetProperty("screen", out var screenEl) || screenEl.ValueKind != JsonValueKind.String
+                || !string.Equals(screenEl.GetString(), "COMBAT", StringComparison.OrdinalIgnoreCase))
+            {
+                return null;
+            }
+
+            var runId = root.TryGetProperty("run_id", out var runIdEl) && runIdEl.ValueKind == JsonValueKind.String
+                ? runIdEl.GetString() ?? ""
+                : "";
+            var floor = root.TryGetProperty("run", out var runEl) && runEl.ValueKind == JsonValueKind.Object
+                && runEl.TryGetProperty("floor", out var floorEl) && floorEl.ValueKind == JsonValueKind.Number
+                && floorEl.TryGetInt32(out var floorNum)
+                ? floorNum
+                : -1;
+            var turn = root.TryGetProperty("turn", out var turnEl) && turnEl.ValueKind == JsonValueKind.Number
+                && turnEl.TryGetInt32(out var turnNum)
+                ? turnNum
+                : -1;
+            return $"{runId}|{floor}|{turn}";
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     public void Add(string role, string text, TeamIntent? intent = null)
@@ -25,7 +74,7 @@ internal sealed class TeamConversation
             throw new ArgumentException(Loc.T("队伍消息需要包含 1–{0} 个字符。", MaxMessageLength));
         lock (_gate)
         {
-            _turns.Add(new Turn(role, text, intent));
+            _turns.Add(new Turn(role, text, intent, _combatScope));
             if (_turns.Count > 12) _turns.RemoveRange(0, _turns.Count - 12);
         }
     }
@@ -79,12 +128,23 @@ internal sealed class TeamConversation
     {
         lock (_gate)
         {
+            if (_scopeObserved && _combatScope == null)
+            {
+                return null;
+            }
+
             for (var index = _turns.Count - 1; index >= 0; index--)
             {
-                if (_turns[index].Intent is { } intent &&
+                var turn = _turns[index];
+                if (turn.Intent is { } intent &&
                     (string.Equals(intent.type, TeamIntent.FocusFire, StringComparison.Ordinal) ||
                      string.Equals(intent.type, TeamIntent.TargetAnnounce, StringComparison.Ordinal)))
                 {
+                    if (_scopeObserved && !string.Equals(turn.CombatScope, _combatScope, StringComparison.Ordinal))
+                    {
+                        continue;
+                    }
+
                     return intent;
                 }
             }

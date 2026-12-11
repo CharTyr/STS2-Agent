@@ -65,6 +65,7 @@ internal sealed partial class AgentOverlayHost
         // The runtime's own change notification, not a polling clock: a finished run and the clear
         // action are the only things that can change this card, and both raise Changed. The exit
         // handler is bound to this exact control so a rebuild cannot unsubscribe its replacement.
+        AgentRuntime.Instance.Changed -= OnRunSummaryRuntimeChanged;
         AgentRuntime.Instance.Changed += OnRunSummaryRuntimeChanged;
         card.TreeExited += () => OnRunSummaryCardExited(card);
 

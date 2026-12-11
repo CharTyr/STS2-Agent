@@ -358,6 +358,7 @@ internal static partial class GameActionService
                 var finished = await WaitForGameTaskAsync(pending, CardGridHandlerTimeout);
                 if (finished == null)
                 {
+                    ObserveBackgroundTask(pending, "select_deck_card");
                     // Still running: the click settle that follows keeps watching the selection count.
                     Log.Warn($"[STS2AIAgent] select_deck_card: {screen.GetType().Name}.{chosen.Name} still running after {CardGridHandlerTimeout.TotalSeconds:0}s.");
                     return chosen.Name;

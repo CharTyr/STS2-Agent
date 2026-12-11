@@ -425,6 +425,7 @@ internal static partial class JevOptionEnumerator
         }
 
         var enemyNames = ReadEnemyNames(combat);
+        var playerNames = ReadPlayerNames(combat);
         var enemyHp = ReadEnemyHp(combat);
         foreach (var card in hand.EnumerateArray())
         {
@@ -450,6 +451,8 @@ internal static partial class JevOptionEnumerator
                 continue;
             }
 
+            var isPlayerTarget = IsPlayerTarget(card);
+            var targetNames = isPlayerTarget ? playerNames : enemyNames;
             foreach (var target in targets)
             {
                 AddOption(
@@ -457,8 +460,8 @@ internal static partial class JevOptionEnumerator
                     id: $"play_card:{cardIndex}->{target}",
                     action: "play_card",
                     description: WithNumbers(
-                        $"Play {TargetLabel(line, target, enemyNames)}",
-                        CardNumbers(card, target, combat, enemyHp)),
+                        $"Play {TargetLabel(line, target, targetNames)}",
+                        isPlayerTarget ? null : CardNumbers(card, target, combat, enemyHp)),
                     cardIndex: cardIndex,
                     targetIndex: target);
             }
@@ -472,8 +475,11 @@ internal static partial class JevOptionEnumerator
             return;
         }
 
-        var requiredFlag = string.Equals(action, "use_potion", StringComparison.OrdinalIgnoreCase) ? "usable" : "discard";
-        var enemyNames = ReadEnemyNames(TryGetProperty(state, "combat", out var combat) ? combat : default);
+        var isUse = string.Equals(action, "use_potion", StringComparison.OrdinalIgnoreCase);
+        var requiredFlag = isUse ? "usable" : "discard";
+        var combatElement = TryGetProperty(state, "combat", out var combat) ? combat : default;
+        var enemyNames = ReadEnemyNames(combatElement);
+        var playerNames = ReadPlayerNames(combatElement);
         foreach (var potion in potions.EnumerateArray())
         {
             if (potion.ValueKind != JsonValueKind.Object
@@ -484,7 +490,7 @@ internal static partial class JevOptionEnumerator
             }
 
             var line = ReadItemLine(potion);
-            var targets = ReadTargetList(potion);
+            var targets = isUse ? ReadTargetList(potion) : new List<int>();
             if (targets.Count == 0)
             {
                 AddOption(
@@ -496,13 +502,14 @@ internal static partial class JevOptionEnumerator
                 continue;
             }
 
+            var targetNames = IsPlayerTarget(potion) ? playerNames : enemyNames;
             foreach (var target in targets)
             {
                 AddOption(
                     options,
                     id: $"{action}:{potionIndex}->{target}",
                     action: action,
-                    description: DescribePotion(action, line, potionIndex) + $" → {TargetLabel(string.Empty, target, enemyNames)}",
+                    description: DescribePotion(action, line, potionIndex) + $" → {TargetLabel(string.Empty, target, targetNames)}",
                     optionIndex: potionIndex,
                     targetIndex: target);
             }
@@ -593,9 +600,9 @@ internal static partial class JevOptionEnumerator
         AddOption(options, id: "resolve_rewards", action: "resolve_rewards", description: "resolve_rewards");
     }
 
-    private static string TargetLabel(string line, int target, Dictionary<int, string> enemyNames)
+    private static string TargetLabel(string line, int target, Dictionary<int, string> targetNames)
     {
-        var who = enemyNames.TryGetValue(target, out var name) ? name : $"target {target}";
+        var who = targetNames.TryGetValue(target, out var name) ? name : $"target {target}";
         return string.IsNullOrEmpty(line) ? who : $"{line} → {who}";
     }
 
@@ -605,6 +612,17 @@ internal static partial class JevOptionEnumerator
         return string.Equals(action, "use_potion", StringComparison.OrdinalIgnoreCase)
             ? $"Use {what}"
             : $"Discard {what}";
+    }
+
+    private static bool IsPlayerTarget(JsonElement item)
+    {
+        var target = ReadString(item, "target") ?? ReadString(item, "target_index_space");
+        return target != null && (
+            string.Equals(target, "player", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(target, "players", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(target, "ally", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(target, "anyally", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(target, "anyplayer", StringComparison.OrdinalIgnoreCase));
     }
 
     private static Dictionary<int, string> ReadEnemyNames(JsonElement combat)
@@ -622,6 +640,32 @@ internal static partial class JevOptionEnumerator
                 && !names.ContainsKey(index))
             {
                 names[index] = ReadString(enemy, "name") ?? $"enemy {index}";
+            }
+        }
+
+        return names;
+    }
+
+    private static Dictionary<int, string> ReadPlayerNames(JsonElement combat)
+    {
+        var names = new Dictionary<int, string>();
+        if (combat.ValueKind != JsonValueKind.Object || !TryGetArray(combat, "players", out var players))
+        {
+            return names;
+        }
+
+        foreach (var player in players.EnumerateArray())
+        {
+            if (player.ValueKind != JsonValueKind.Object) continue;
+            var index = player.TryGetProperty("slot_index", out var slot) && slot.ValueKind == JsonValueKind.Number && slot.TryGetInt32(out var slotIndex)
+                ? slotIndex
+                : TryReadIndex(player, out var fallback) ? fallback : -1;
+            if (index >= 0 && !names.ContainsKey(index))
+            {
+                names[index] = ReadString(player, "character_name")
+                    ?? ReadString(player, "character")
+                    ?? ReadString(player, "name")
+                    ?? $"player {index}";
             }
         }
 

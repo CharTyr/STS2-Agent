@@ -20,7 +20,7 @@ internal static class CompletionErrors
 
     public static string? Empty(LlmCompletion completion, string? lastReasoning, int toolRounds)
     {
-        if (completion.ToolCalls.Count > 0)
+        if (completion.ToolCalls.Count > 0 || !string.IsNullOrWhiteSpace(completion.Content))
         {
             return null;
         }

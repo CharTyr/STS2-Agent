@@ -427,18 +427,35 @@ internal static partial class GameActionService
                 action = "invite_ai_teammate", reason = "api_unavailable"
             });
         }
+        var currentScreen = ActiveScreenContext.Instance.GetCurrentScreen();
         var payload = GameStateService.BuildStatePayload();
         var settings = AgentRuntime.Instance.Settings;
+        if (AgentRuntime.Instance.DualLaunching)
+        {
+            return Task.FromResult(new ActionResponsePayload
+            {
+                action = "invite_ai_teammate",
+                status = "pending",
+                stable = false,
+                message = Loc.T("邀请中…"),
+                state = payload
+            });
+        }
+
         // A play model that passed 测试连接 is what makes auto-play possible, so it also picks the
         // route: without one the teammate still launches, it just waits for an external agent
         // instead of starting the loop. See the two routes in docs/api.md.
         var companionAutoPlay = FirstRunSetup.Evaluate(settings).ReadyToInvite;
-        var error = LocalDualInstanceLauncher.CanReconnect ? null : CoopLaunchPolicy.GetError(
+        var canReconnect = LocalDualInstanceLauncher.CanReconnect;
+        var effectiveScreen = canReconnect
+            ? "MAIN_MENU"
+            : GameStateService.IsRootMainMenu(currentScreen) ? "MAIN_MENU" : "MAIN_MENU_SUBMENU";
+        var error = CoopLaunchPolicy.GetError(
             InstanceRole.IsCompanion,
             AgentRuntime.Instance.PlayRunning,
-            payload.screen,
+            effectiveScreen,
             settings,
-            requireVerifiedPlayModel: companionAutoPlay);
+            requireVerifiedPlayModel: !canReconnect && companionAutoPlay);
         if (error != null)
         {
             throw new ApiException(409, "invalid_action", error, new

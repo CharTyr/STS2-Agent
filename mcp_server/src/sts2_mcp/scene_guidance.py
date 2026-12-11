@@ -153,9 +153,9 @@ _INDEX_TABLE_BASE_TYPE = re.compile(r"[A-Za-z_]\w*Model|Custom")
 
 def repo_root() -> Path | None:
     """The checkout this package is running from, or None when it was installed elsewhere."""
-    candidate = Path(__file__).resolve().parents[3]
-    if (candidate / "docs" / "game-knowledge").is_dir():
-        return candidate
+    for candidate in Path(__file__).resolve().parents:
+        if (candidate / "docs" / "game-knowledge").is_dir():
+            return candidate
     return None
 
 
@@ -301,7 +301,7 @@ def _table_rows(markdown: str) -> list[list[str]]:
     """
     rows: list[list[str]] = []
     for match in _TABLE_ROW.finditer(markdown):
-        cells = [cell.replace("\\|", "|").strip() for cell in match.group("cells").split("|")]
+        cells = [cell.replace("\\|", "|").strip() for cell in re.split(r"(?<!\\)\|", match.group("cells"))]
         if len(cells) != len(_EVENT_RISK_HEADERS):
             continue
         if cells == list(_EVENT_RISK_HEADERS):
@@ -359,7 +359,7 @@ def _slice(markdown: str, mapping: dict[str, list[str]], screen: str | None) -> 
     """
     if not screen or not screen.strip():
         return ""
-    wanted = mapping.get(screen.strip())
+    wanted = mapping.get(screen.strip().upper())
     if not wanted:
         return ""
 

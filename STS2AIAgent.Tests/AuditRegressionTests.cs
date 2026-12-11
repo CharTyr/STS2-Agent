@@ -1,6 +1,9 @@
+using System.Text.Json;
 using STS2AIAgent.Agent;
 using STS2AIAgent.Config;
 using STS2AIAgent.Llm;
+using STS2AIAgent.Multiplayer;
+using STS2AIAgent.Ui;
 
 namespace STS2AIAgent.Tests;
 
@@ -25,6 +28,187 @@ internal static class AuditRegressionTests
         yield return ("Audit.SessionFilenameCollision", () => Task.Run(PlaySessionStoreTests.OpaqueRunIdsDoNotCollide));
         yield return ("Audit.SessionTrimCount", () => Task.Run(PlaySessionStoreTests.TrimmedTurnsAreCounted));
         yield return ("Audit.SessionDeleteBackup", () => Task.Run(PlaySessionStoreTests.DeleteAlsoRemovesBackup));
+        yield return ("Audit.ChatReplyHasNoErrorAndPlayProseErrors", AgentTurnIntegrityTests.ChatReplyHasNoErrorAndPlayProseErrors);
+        yield return ("Audit.MaxOutputTokensNullAndTimeoutClamp", () => Task.Run(MaxOutputTokensNullAndTimeoutClamp));
+        yield return ("Audit.ActIndexValidatorActionAwareUsability", () => Task.Run(ActIndexValidatorActionAwareUsability));
+        yield return ("Audit.ProviderCapabilityDedupAndActJsonMultiFence", () => Task.Run(ProviderCapabilityDedupAndActJsonMultiFence));
+        yield return ("Audit.GameDataFilterJevAndCompanionSettings", () => Task.Run(GameDataFilterJevAndCompanionSettings));
+        yield return ("Audit.DecisionLogViewDetailParts", () => Task.Run(DecisionLogViewDetailParts));
+        yield return ("Audit.CombatMathBlockableSelfDamage", () => Task.Run(CombatMathPolicyTests.ThreatAbsorbsBlockableSelfDamageWithoutDoubleCountingBlock));
+        yield return ("Audit.TeamIntentCombatScopeExpiry", () => Task.Run(TeamIntentTests.CombatScopeChangeExpiresFocusFireAndTargetAnnounce));
+        yield return ("Audit.McpSlimmerOutcomeUnknownReconciliation", () => Task.Run(McpStateSlimmerTests.OutcomeUnknownErrorStillSlimsReconciliationState));
+        yield return ("Audit.LocalSocketFramingAndTruncation", LocalSocketTransportTests.SplitHeaderDelimiterDuplicateHeadersAndTruncatedBodyHandled);
+        yield return ("Audit.LlmSseErrorsUtf8BoundaryAndRedaction", OpenAiCompatibleClientTests.SseErrorsEmojiChunkBoundaryAndKeyRedaction);
+        yield return ("Audit.NativeMcpSessionChunkCapDiffAndTurnPlan", McpServiceTests.AuditRegressions_SessionIsolationChunkedCapDiffNullsAndTurnPlan);
+    }
+
+    private static void MaxOutputTokensNullAndTimeoutClamp()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "sts2-audit-settings-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var store = new SettingsStore(Path.Combine(dir, "settings.json"));
+            var settings = AgentSettings.CreateDefault();
+            settings.MaxOutputTokens = null;
+            settings.LlmRequestTimeoutSeconds = 999_999;
+            settings.JevRequestTimeoutSeconds = 999_999;
+            settings.JevProviderKeys["openai"] = "k1";
+            settings.JevProviderKeys["OPENAI"] = "k2";
+            store.Save(settings);
+
+            var reloaded = store.Load();
+            Assert.Null(reloaded.MaxOutputTokens);
+            Assert.Equal(3600, reloaded.LlmRequestTimeoutSeconds);
+            Assert.Equal(3600, reloaded.JevRequestTimeoutSeconds);
+            Assert.Single(reloaded.JevProviderKeys);
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    private static void ActIndexValidatorActionAwareUsability()
+    {
+        // discard_potion must check 'discard' (not 'usable'), so an out-of-combat combat-only potion can still be discarded.
+        const string state = """
+        {
+          "screen": "REWARD",
+          "run": {
+            "potions": [
+              {"i": 0, "id": "FIRE_POTION", "usable": false, "discard": true}
+            ]
+          },
+          "shop": {
+            "blitz_entries": [
+              {"i": 0, "available": false},
+              {"i": 1, "available": true}
+            ]
+          },
+          "timeline": {
+            "slots": [
+              {"i": 0, "actionable": false},
+              {"i": 1, "actionable": true}
+            ]
+          }
+        }
+        """;
+
+        Assert.Null(ActIndexValidator.Validate("discard_potion", null, null, 0, "[]", state));
+        Assert.Equal(0, ActIndexValidator.ResolveUniqueIndex("discard_potion", state));
+        Assert.Null(ActIndexValidator.ResolveUniqueIndex("use_potion", state));
+        Assert.Equal(1, ActIndexValidator.ResolveUniqueIndex("buy_blitz_entry", state));
+        Assert.Equal(1, ActIndexValidator.ResolveUniqueIndex("choose_timeline_epoch", state));
+    }
+
+    private static void ProviderCapabilityDedupAndActJsonMultiFence()
+    {
+        var settings = AgentSettings.CreateDefault();
+        var model = settings.TryResolvePlayModel()!;
+        var fp = ModelRoleProbe.Fingerprint(model);
+        settings.ModelTests.Add(new ModelTestRecord { ModelId = model.Model.Id, Fingerprint = fp, Status = "verified" });
+        settings.ModelTests.Add(new ModelTestRecord { ModelId = model.Model.Id, Fingerprint = fp, Status = "verified" });
+
+        Assert.True(ProviderCapability.MarkToolArgsUnsupported(settings, model));
+        var matching = settings.ModelTests.Where(r => string.Equals(r.ModelId, model.Model.Id, StringComparison.Ordinal)).ToList();
+        Assert.Single(matching);
+        Assert.True(ProviderCapability.ToolArgsUnreliable(settings, model));
+
+        // Multi-fence prose must be rejected when wholeReplyOnly is true.
+        const string multiFence = "```json\n{\"action\":\"end_turn\"}\n```\nand also\n```json\n{\"action\":\"play_card\",\"card_index\":0}\n```";
+        Assert.False(ActJsonParser.TryParse(multiFence, wholeReplyOnly: true, out _));
+        Assert.True(ActJsonParser.TryParse("```json\n{\"action\":\"end_turn\"}\n```", wholeReplyOnly: true, out var single));
+        Assert.Contains("end_turn", single);
+    }
+
+    private static void GameDataFilterJevAndCompanionSettings()
+    {
+        // GameDataFilter trims collection names and projects scene fields.
+        using var cardsDoc = JsonDocument.Parse("""[{"id":"STRIKE","name":"Strike","cost":1,"unneeded":"drop"}]""");
+        var projected = GameDataFilter.ProjectRelevant(" COMBAT ", " cards ", cardsDoc.RootElement, new[] { "STRIKE" });
+        Assert.True(projected.ContainsKey("STRIKE") && projected["STRIKE"].HasValue);
+        Assert.False(projected["STRIKE"]!.Value.TryGetProperty("unneeded", out _));
+
+        // JevOptionEnumerator does not multiply discard_potion per enemy and names ally targets from combat.players[].
+        const string snapshot = """
+        {
+          "state": {
+            "screen": "COMBAT",
+            "available_actions": ["play_card", "discard_potion"],
+            "run": {
+              "potions": [
+                {"i": 0, "name": "Fire Potion", "usable": false, "discard": true, "targets": [0, 1]}
+              ]
+            },
+            "combat": {
+              "hand": [
+                {"i": 0, "cid": 7, "line": "Inspire", "playable": true, "target_type": "AnyAlly", "target_index_space": "players", "targets": [1]}
+              ],
+              "players": [
+                {"i": 0, "character": "Ironclad", "alive": true, "is_local": true},
+                {"i": 1, "character": "Silent", "alive": true, "is_local": false}
+              ],
+              "enemies": [
+                {"i": 0, "name": "Louse", "alive": true, "hittable": true},
+                {"i": 1, "name": "Cultist", "alive": true, "hittable": true}
+              ]
+            }
+          },
+          "available_actions": [
+            {"name": "play_card", "requires_index": true, "requires_target": false},
+            {"name": "discard_potion", "requires_index": true, "requires_target": false}
+          ]
+        }
+        """;
+        var options = JevOptionEnumerator.Enumerate(snapshot);
+        var discards = options.Where(o => o.Action == "discard_potion").ToList();
+        Assert.Single(discards);
+        Assert.Null(discards[0].TargetIndex);
+        var allyCard = options.Single(o => o.Action == "play_card");
+        Assert.Contains("Silent", allyCard.Description);
+
+        // JevProtocol survives non-object errors[0] and throws JevException with the string message.
+        JevException? jevEx = null;
+        try
+        {
+            _ = JevProtocol.ParseResponse(JevProtocol.SystemOne, """{"success":false,"errors":["plain string error"]}""", new JsonSerializerOptions());
+        }
+        catch (JevException ex)
+        {
+            jevEx = ex;
+        }
+        Assert.NotNull(jevEx);
+        Assert.Contains("plain string error", jevEx!.Message);
+
+        // CompanionPlaySettings.From filters incomplete draft endpoints/models so valid play config stays valid.
+        var settings = AgentSettings.CreateDefault();
+        settings.Endpoints.Add(new LlmEndpoint { Id = "draft-ep", Name = "Draft", BaseUrl = "" });
+        settings.Models.Add(new LlmModelConfig { Id = "draft-m", EndpointId = "draft-ep", Model = "" });
+        var companion = CompanionPlaySettings.From(settings);
+        Assert.True(companion.IsValid, "Companion settings should ignore incomplete draft endpoints/models.");
+        Assert.Single(companion.Endpoints);
+        Assert.Single(companion.Models);
+    }
+
+    private static void DecisionLogViewDetailParts()
+    {
+        var entry = new DecisionLogEntry(
+            id: 1,
+            timestamp: "2026-01-01T00:00:00Z",
+            source: "llm",
+            action: "play_card",
+            reason: "kill",
+            state_fingerprint: null,
+            requests_spent: 1,
+            total_tokens: 42,
+            run_id: "run-1",
+            jev_attempt: true,
+            plan_index: 1,
+            plan_size: 3);
+        var parts = DecisionLogView.DetailParts(entry);
+        Assert.Equal(5, parts.Count);
+        Assert.Contains("2/3", parts[0]);
+        Assert.True(parts[1].Length > 0);
     }
 }
 
@@ -193,6 +377,36 @@ internal static partial class AgentTurnIntegrityTests
             Assert.Equal(0, bridge.ActCalls);
             Assert.Equal(0, client.Calls);
         }
+    }
+
+    public static async Task ChatReplyHasNoErrorAndPlayProseErrors()
+    {
+        // 1. Non-empty chat reply must complete with Error == null.
+        var chatClient = new Client(new LlmCompletion { Content = "打左边的敌人更好。", Usage = new LlmUsage { TotalTokens = 5 } });
+        var chatResult = await Loop(new Bridge(), chatClient).ChatAsync(
+            "这回合打哪个？",
+            Array.Empty<ChatTurn>(),
+            new ChatOptions { ReadOnly = true },
+            CancellationToken.None);
+        Assert.Null(chatResult.Error);
+        Assert.Contains("左边", chatResult.AssistantText);
+
+        // 2. Empty chat reply still reports an error.
+        var emptyChat = await Loop(new Bridge(), new Client(new LlmCompletion { Content = "" })).ChatAsync(
+            "你好",
+            Array.Empty<ChatTurn>(),
+            new ChatOptions { ReadOnly = true },
+            CancellationToken.None);
+        Assert.NotNull(emptyChat.Error);
+
+        // 3. PlayOnceAsync receiving non-acting prose still fails with an error after retries/nudge.
+        var playClient = new Client(
+            new LlmCompletion { Content = "I think Strike is good.", Usage = new LlmUsage { TotalTokens = 5 } },
+            new LlmCompletion { Content = "Still just talking.", Usage = new LlmUsage { TotalTokens = 5 } },
+            new LlmCompletion { Content = "No tool call here either.", Usage = new LlmUsage { TotalTokens = 5 } });
+        var playResult = await Loop(new Bridge(), playClient).PlayOnceAsync(CancellationToken.None);
+        Assert.Null(playResult.Acted);
+        Assert.NotNull(playResult.Error);
     }
 }
 

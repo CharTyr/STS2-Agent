@@ -83,11 +83,43 @@ internal static class GameThread
     /// </summary>
     public static async Task<T> InvokeAsync<T>(Func<T> action, TimeSpan timeout, CancellationToken cancellationToken)
     {
-        var task = InvokeAsync(action);
-        if (task.IsCompleted)
+        if (_syncContext == null)
         {
-            return await task;
+            throw new InvalidOperationException("Game thread context has not been initialized.");
         }
+
+        if (Environment.CurrentManagedThreadId == _threadId)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return action();
+        }
+
+        // 0 = queued, 1 = started, 2 = abandoned.
+        var claim = new System.Runtime.CompilerServices.StrongBox<int>(0);
+        var completionSource = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _syncContext.Post(_ =>
+        {
+            if (Interlocked.CompareExchange(ref claim.Value, 1, 0) != 0)
+            {
+                completionSource.TrySetCanceled();
+                return;
+            }
+
+            try
+            {
+                if (!completionSource.TrySetResult(action()))
+                {
+                    Log.Warn($"{LogPrefix} InvokeAsync completion source was already completed.");
+                }
+            }
+            catch (Exception ex)
+            {
+                if (!completionSource.TrySetException(ex))
+                {
+                    Log.Warn($"{LogPrefix} Failed to propagate InvokeAsync exception because the completion source was already completed: {ex}");
+                }
+            }
+        }, null);
 
         using var timeoutCts = new CancellationTokenSource(timeout);
         using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCts.Token);
@@ -96,10 +128,20 @@ internal static class GameThread
         // class's contract is to keep callers on the context they came from, because game-adjacent
         // continuations break on a thread-pool thread.
         var wait = Task.Delay(Timeout.InfiniteTimeSpan, linkedCts.Token);
-        var completed = await Task.WhenAny(task, wait);
-        if (completed == task)
+        var completed = await Task.WhenAny(completionSource.Task, wait);
+        if (completed == completionSource.Task)
         {
-            return await task;
+            return await completionSource.Task;
+        }
+
+        if (Interlocked.CompareExchange(ref claim.Value, 2, 0) != 0)
+        {
+            // Already started on the game thread: observe any late fault so it never surfaces as unobserved.
+            _ = completionSource.Task.ContinueWith(
+                static t => _ = t.Exception,
+                CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default);
         }
 
         if (cancellationToken.IsCancellationRequested)

@@ -184,7 +184,8 @@ internal static class TurnPlanPolicy
                 return new StepResolution(action, index, null, null, null);
             }
 
-            var standing = targets.Where(target => EnemyStanding(root, target)).ToList();
+            var isPlayerTarget = IsPlayerTarget(found);
+            var standing = targets.Where(target => isPlayerTarget ? PlayerStanding(root, target) : EnemyStanding(root, target)).ToList();
             if (step.TargetIndex is { } chosen)
             {
                 return standing.Contains(chosen)
@@ -481,6 +482,37 @@ internal static class TurnPlanPolicy
             if (enemy.ValueKind == JsonValueKind.Object && ReadInt(enemy, "i") == index)
             {
                 return ReadBool(enemy, "alive") == true && ReadBool(enemy, "hittable") == true;
+            }
+        }
+
+        return false;
+    }
+
+    private static bool IsPlayerTarget(JsonElement card)
+    {
+        var target = ReadString(card, "target") ?? ReadString(card, "target_index_space");
+        return target != null && (
+            string.Equals(target, "player", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(target, "players", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(target, "ally", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(target, "anyally", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(target, "anyplayer", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static bool PlayerStanding(JsonElement root, int index)
+    {
+        if (!IsObject(root, "combat") || !root.GetProperty("combat").TryGetProperty("players", out var players) || players.ValueKind != JsonValueKind.Array)
+        {
+            return true;
+        }
+
+        foreach (var player in players.EnumerateArray())
+        {
+            if (player.ValueKind != JsonValueKind.Object) continue;
+            var slot = ReadInt(player, "slot_index") ?? ReadInt(player, "i");
+            if (slot == index)
+            {
+                return ReadBool(player, "is_alive") != false && ReadBool(player, "alive") != false;
             }
         }
 

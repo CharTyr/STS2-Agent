@@ -107,14 +107,14 @@ internal static class DeckStatsPolicy
                 statuses++;
             }
 
-            if (card.CostsX || card.EnergyCost is not { } cost)
+            if (card.CostsX || card.EnergyCost is not { } cost || cost < 0)
             {
                 continue;
             }
 
-            costSum += Math.Max(0, cost);
+            costSum += cost;
             costed++;
-            if (cost <= 0)
+            if (cost == 0)
             {
                 zeroCost++;
             }

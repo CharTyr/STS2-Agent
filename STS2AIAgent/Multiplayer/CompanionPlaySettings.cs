@@ -55,13 +55,31 @@ internal sealed class CompanionPlaySettings
     public static CompanionPlaySettings From(AgentSettings settings)
     {
         var copy = SettingsClone.Clone(settings);
+        var endpoints = copy.Endpoints
+            .Where(e => e != null
+                && e.Id is { Length: > 0 and <= 128 }
+                && e.BaseUrl is { Length: > 0 and <= 2048 }
+                && (e.ApiKey == null || e.ApiKey.Length <= 4096))
+            .Take(16)
+            .ToList();
+        var endpointIds = new HashSet<string>(endpoints.Select(e => e.Id), StringComparer.OrdinalIgnoreCase);
+        var models = copy.Models
+            .Where(m => m != null
+                && m.Id is { Length: > 0 and <= 128 }
+                && (m.Model == null || m.Model.Length <= 256)
+                && endpointIds.Contains(m.EndpointId))
+            .Take(32)
+            .ToList();
         return new CompanionPlaySettings
         {
-            Endpoints = copy.Endpoints, Models = copy.Models, ConversationModelId = copy.ConversationModelId,
-            PlayModelId = copy.PlayModelId, VisionModelId = copy.VisionModelId, RoleTests = copy.RoleTests,
-            ModelTests = copy.ModelTests, NonCombatOnlyEnabled = copy.NonCombatOnlyEnabled,
+            Endpoints = endpoints, Models = models, ConversationModelId = copy.ConversationModelId,
+            PlayModelId = copy.PlayModelId, VisionModelId = copy.VisionModelId,
+            RoleTests = copy.RoleTests.Where(t => t != null).Take(3).ToList(),
+            ModelTests = copy.ModelTests.Where(t => t != null).Take(32).ToList(),
+            NonCombatOnlyEnabled = copy.NonCombatOnlyEnabled,
             MaxSessionTokens = copy.MaxSessionTokens, MaxSessionRequests = copy.MaxSessionRequests,
-            LlmRequestTimeoutSeconds = copy.LlmRequestTimeoutSeconds, ReplyLanguage = copy.ReplyLanguage,
+            LlmRequestTimeoutSeconds = copy.LlmRequestTimeoutSeconds is > 0 ? Math.Min(copy.LlmRequestTimeoutSeconds.Value, 3600) : null,
+            ReplyLanguage = copy.ReplyLanguage,
             ProactiveChatEnabled = copy.ProactiveChatEnabled, ProactiveChatTone = copy.ProactiveChatTone,
             TurboMode = copy.TurboMode, AutopilotEnabled = copy.AutopilotEnabled,
             TurnPlansEnabled = copy.TurnPlansEnabled, CombatMathEnabled = copy.CombatMathEnabled,

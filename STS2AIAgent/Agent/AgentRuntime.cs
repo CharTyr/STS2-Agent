@@ -697,6 +697,11 @@ internal sealed partial class AgentRuntime
                 RecordTurnReceipt(ex.Receipt, recordBudget: true);
                 throw;
             }
+            catch (AutoPlayStoppedException ex)
+            {
+                if (ex.Receipt != null) RecordTurnReceipt(ex.Receipt, recordBudget: true);
+                throw;
+            }
             finally
             {
                 ClearLiveThought(); // A failed single step must not leave its partial reasoning up.
@@ -812,7 +817,7 @@ internal sealed partial class AgentRuntime
 
     private async Task CompanionEntryAsync(CancellationToken cancellationToken)
     {
-        var joined = await DualInstanceCoordinator.RunCompanionBootstrapAsync(cancellationToken);
+        var joined = await DualInstanceCoordinator.RunCompanionBootstrapAsync(cancellationToken, _externalCompanion);
         if (!joined)
         {
             SetStatus(Loc.T("同伴实例加入大厅失败"));

@@ -94,6 +94,7 @@ internal sealed partial class AgentOverlayHost
     {
         await _companionSettingsGate.WaitAsync();
         _companionSettingsSyncing = true;
+        try { await GameThread.InvokeAsync(RefreshDynamic); } catch (InvalidOperationException) { }
         try
         {
             await SyncCompanionJevSettingsAsync();
@@ -109,8 +110,13 @@ internal sealed partial class AgentOverlayHost
     /// <summary>Store the host choice first, then confirm that the already-running companion applied it.</summary>
     private async Task SetCoopDualLayerAsync(bool enabled)
     {
-        if (!_companionSettingsGate.Wait(0)) return;
+        if (!_companionSettingsGate.Wait(0))
+        {
+            _dualLayerCoopCheck?.SetPressedNoSignal(AgentRuntime.Instance.Settings.DualLayerCoopEnabled);
+            return;
+        }
         _companionSettingsSyncing = true;
+        if (_dualLayerCoopCheck != null) _dualLayerCoopCheck.Disabled = true;
         try
         {
             var next = CloneSettings(AgentRuntime.Instance.Settings);
@@ -165,7 +171,7 @@ internal sealed partial class AgentOverlayHost
     }
 
     /// <summary>Never block the game tick on companion HTTP; drop stale connection results.</summary>
-    private void RequestCompanionJevRefresh()
+    private void RequestCompanionJevRefresh(bool pollJev = true)
     {
         var connection = LocalDualInstanceLauncher.Connection;
         if (connection == null || LocalDualInstanceLauncher.CompanionProcessExited)
@@ -185,7 +191,7 @@ internal sealed partial class AgentOverlayHost
             // Push the latest host settings once the verified connection becomes available.
             _ = SaveSettingsAndSyncJevAsync();
         }
-        if (_companionJevRefreshing || now - _companionJevAtMs < 2000) return;
+        if (!pollJev || _companionJevRefreshing || now - _companionJevAtMs < 2000) return;
         _companionJevRefreshing = true;
         _ = Task.Run(async () =>
         {
@@ -243,8 +249,8 @@ internal sealed partial class AgentOverlayHost
 
     private void RefreshJevReading(bool coopMode, AgentSettings settings)
     {
+        if (coopMode) RequestCompanionJevRefresh(pollJev: settings.DualLayerCoopEnabled);
         if (_jevStatus == null) return;
-        if (coopMode && settings.DualLayerCoopEnabled) RequestCompanionJevRefresh();
         var companion = coopMode ? _companionJev : null;
         var sourceAvailable = !coopMode || (companion != null && _companionJevSource == LocalDualInstanceLauncher.Connection);
         var togglePending = coopMode && companion?.DualLayerCoopEnabled != settings.DualLayerCoopEnabled;

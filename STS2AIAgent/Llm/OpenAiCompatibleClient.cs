@@ -2,6 +2,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using STS2AIAgent.Agent;
 using STS2AIAgent.Config;
 
 namespace STS2AIAgent.Llm;
@@ -9,6 +10,7 @@ namespace STS2AIAgent.Llm;
 internal sealed class OpenAiCompatibleClient : ILlmClient, IStreamingToolProbe, IDispatchNotifyingLlmClient
 {
     internal static readonly TimeSpan DefaultRequestTimeout = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan MaxRequestTimeout = TimeSpan.FromMilliseconds(uint.MaxValue - 1);
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -33,20 +35,23 @@ internal sealed class OpenAiCompatibleClient : ILlmClient, IStreamingToolProbe, 
         {
             _http = new HttpClient(handler, disposeHandler: false)
             {
-                Timeout = DefaultRequestTimeout + TimeSpan.FromMinutes(1)
+                Timeout = Timeout.InfiniteTimeSpan
             };
         }
         else
         {
-            _http = new HttpClient { Timeout = DefaultRequestTimeout + TimeSpan.FromMinutes(1) };
+            _http = new HttpClient { Timeout = Timeout.InfiniteTimeSpan };
         }
     }
 
     private static TimeSpan NormalizeRequestTimeout(TimeSpan? requestTimeout)
     {
-        return requestTimeout is { } timeout && timeout > TimeSpan.Zero
-            ? timeout
-            : DefaultRequestTimeout;
+        if (requestTimeout is not { } timeout || timeout <= TimeSpan.Zero)
+        {
+            return DefaultRequestTimeout;
+        }
+
+        return timeout > MaxRequestTimeout ? MaxRequestTimeout : timeout;
     }
 
     public async Task<LlmCompletion> CompleteAsync(LlmRequest request, CancellationToken cancellationToken)
@@ -340,7 +345,7 @@ internal sealed class OpenAiCompatibleClient : ILlmClient, IStreamingToolProbe, 
         }
         catch (Exception ex) when (ex is HttpRequestException)
         {
-            throw new LlmException($"LLM request failed: {ex.Message}", ex);
+            throw new LlmException($"LLM request failed: {SafeText(ex.Message)}", ex);
         }
 
         using (response)
@@ -348,16 +353,42 @@ internal sealed class OpenAiCompatibleClient : ILlmClient, IStreamingToolProbe, 
             if (!response.IsSuccessStatusCode)
             {
                 var errorPayload = await ReadBodyAsync(response, cancellationToken, linked);
-                throw new LlmException(FormatError((int)response.StatusCode, errorPayload), (int)response.StatusCode,
+                throw new LlmException(SafeText(FormatError((int)response.StatusCode, errorPayload)), (int)response.StatusCode,
                     HasContextLimitCode(errorPayload));
             }
 
-            // A streamed reply is read as it arrives rather than buffered whole: that is what lets a
-            // thinking model's reasoning reach the overlay while the turn is still in flight.
-            return stream
-                ? await ReadStreamedCompletionAsync(response, onReasoningDelta, cancellationToken, linked)
-                : ParsePayload(await ReadBodyAsync(response, cancellationToken, linked));
+            try
+            {
+                // A streamed reply is read as it arrives rather than buffered whole: that is what lets a
+                // thinking model's reasoning reach the overlay while the turn is still in flight.
+                return stream
+                    ? await ReadStreamedCompletionAsync(response, onReasoningDelta, cancellationToken, linked)
+                    : ParsePayload(await ReadBodyAsync(response, cancellationToken, linked));
+            }
+            catch (LlmException ex)
+            {
+                var safe = SafeText(ex.Message);
+                if (!string.Equals(safe, ex.Message, StringComparison.Ordinal))
+                {
+                    throw ex.StatusCode is { } code
+                        ? new LlmException(safe, code, ex.IsContextLimit)
+                        : new LlmException(safe);
+                }
+
+                throw;
+            }
         }
+    }
+
+    private string SafeText(string text)
+    {
+        var key = _endpoint.ApiKey?.Trim();
+        if (!string.IsNullOrEmpty(key))
+        {
+            text = text.Replace(key, "[redacted]", StringComparison.Ordinal);
+        }
+
+        return DiagnosticExport.Redact(text);
     }
 
     /// <summary>
@@ -403,7 +434,7 @@ internal sealed class OpenAiCompatibleClient : ILlmClient, IStreamingToolProbe, 
         bool? isSse = null;
         var decoder = Encoding.UTF8.GetDecoder();
         var bytes = new byte[4096];
-        var chars = new char[4096];
+        var chars = new char[Encoding.UTF8.GetMaxCharCount(bytes.Length)];
         var line = new StringBuilder();
 
         void Consume(string raw)
@@ -578,9 +609,19 @@ internal sealed class OpenAiCompatibleClient : ILlmClient, IStreamingToolProbe, 
     {
         using var document = JsonDocument.Parse(string.IsNullOrWhiteSpace(payload) ? "{}" : payload);
         var root = document.RootElement;
-        if (root.TryGetProperty("error", out var errorElement))
+        if (root.ValueKind != JsonValueKind.Object)
         {
-            throw new LlmException(ReadErrorMessage(errorElement, payload));
+            throw new LlmException("LLM response was not a JSON object.");
+        }
+
+        if (root.TryGetProperty("error", out var errorElement) &&
+            errorElement.ValueKind is not JsonValueKind.Null and not JsonValueKind.Undefined)
+        {
+            var statusCode = ReadErrorStatusCode(errorElement);
+            var message = ReadErrorMessage(errorElement, payload);
+            throw statusCode is >= 400 and <= 599
+                ? new LlmException($"LLM HTTP {statusCode}: {message}", statusCode.Value, HasContextLimitCode(payload))
+                : new LlmException(message);
         }
 
         if (!root.TryGetProperty("choices", out var choices) || choices.ValueKind != JsonValueKind.Array || choices.GetArrayLength() == 0)
@@ -588,11 +629,18 @@ internal sealed class OpenAiCompatibleClient : ILlmClient, IStreamingToolProbe, 
             throw new LlmException("LLM response did not contain choices.");
         }
 
-        var message = choices[0].GetProperty("message");
-        var content = ReadContent(message);
-        var reasoning = ReadOptionalString(message, "reasoning_content") ?? ReadOptionalString(message, "reasoning");
-        var toolCalls = ReadToolCalls(message);
-        var finishReason = choices[0].TryGetProperty("finish_reason", out var finishElement) && finishElement.ValueKind == JsonValueKind.String
+        var choice = choices[0];
+        if (choice.ValueKind != JsonValueKind.Object ||
+            !choice.TryGetProperty("message", out var messageElement) ||
+            messageElement.ValueKind != JsonValueKind.Object)
+        {
+            throw new LlmException("LLM response choice did not contain a message object.");
+        }
+
+        var content = ReadContent(messageElement);
+        var reasoning = ReadOptionalString(messageElement, "reasoning_content") ?? ReadOptionalString(messageElement, "reasoning");
+        var toolCalls = ReadToolCalls(messageElement);
+        var finishReason = choice.TryGetProperty("finish_reason", out var finishElement) && finishElement.ValueKind == JsonValueKind.String
             ? finishElement.GetString()
             : null;
         var usage = ReadUsage(root);
@@ -730,7 +778,7 @@ internal sealed class OpenAiCompatibleClient : ILlmClient, IStreamingToolProbe, 
 
     // FormatError intentionally shows the provider's message, not its entire JSON error. Preserve
     // recognized machine-readable codes separately so a generic message cannot trigger a retry.
-    private static bool HasContextLimitCode(string payload)
+    internal static bool HasContextLimitCode(string payload)
     {
         try
         {
@@ -767,23 +815,37 @@ internal sealed class OpenAiCompatibleClient : ILlmClient, IStreamingToolProbe, 
         }
 
         var snippet = payload.Length > 400 ? payload[..400] + "..." : payload;
-        return $"LLM HTTP {statusCode}: {snippet}";
+        return $"LLM HTTP {statusCode}: {DiagnosticExport.Redact(snippet)}";
     }
 
-    private static string ReadErrorMessage(JsonElement error, string fallback)
+    internal static int? ReadErrorStatusCode(JsonElement error)
     {
+        if (error.ValueKind != JsonValueKind.Object) return null;
+        foreach (var key in new[] { "code", "status", "status_code" })
+            if (error.TryGetProperty(key, out var el) && el.ValueKind == JsonValueKind.Number && el.TryGetInt32(out var code))
+                return code;
+        return null;
+    }
+
+    internal static string ReadErrorMessage(JsonElement error, string fallback)
+    {
+        var safeFallback = fallback.Length > 400 ? fallback[..400] + "..." : fallback;
+        string raw;
         if (error.ValueKind == JsonValueKind.String)
         {
-            return error.GetString() ?? fallback;
+            raw = error.GetString() ?? safeFallback;
         }
-
-        if (error.ValueKind == JsonValueKind.Object && error.TryGetProperty("message", out var message)
+        else if (error.ValueKind == JsonValueKind.Object && error.TryGetProperty("message", out var message)
             && message.ValueKind == JsonValueKind.String)
         {
-            return message.GetString() ?? fallback;
+            raw = message.GetString() ?? safeFallback;
+        }
+        else
+        {
+            raw = safeFallback;
         }
 
-        return fallback;
+        return DiagnosticExport.Redact(raw);
     }
 
     private static string? ReadContent(JsonElement message)

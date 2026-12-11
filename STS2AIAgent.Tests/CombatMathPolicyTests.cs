@@ -223,4 +223,30 @@ internal static class CombatMathPolicyTests
         Assert.False(onlyTwoShots.Killable, "Cannot fire two arrow shots with only 1 available arrow.");
         Assert.Equal(12, onlyTwoShots.Damage);
     }
+
+    public static void ThreatAbsorbsBlockableSelfDamageWithoutDoubleCountingBlock()
+    {
+        // Enemy attacks for 10, Constrict deals 8 blockable self-damage, Poison deals 3 unblockable self-damage.
+        // With 12 block (10 + 8 = 18 blockable -> 6 unblocked) + 3 poison = 9 total HP lost.
+        var input = new CombatMathInput(
+            PlayerHp: 9,
+            PlayerBlock: 12,
+            Energy: 0,
+            EndOfTurnSelfDamage: 3,
+            Enemies: new[] { Enemy(0, 30, attacks: 10) },
+            Hand: Array.Empty<CardMath>(),
+            EndOfTurnBlockableSelfDamage: 8);
+        var threat = CombatMathPolicy.Threat(input);
+        Assert.Equal(6, threat.BlockNeeded);
+        Assert.Equal(6, threat.Unblocked);
+        Assert.Equal(11, threat.EndOfTurnSelfDamage);
+        Assert.Equal(0, threat.HpAfter);
+        Assert.True(threat.Lethal);
+
+        // With 18 block, Constrict + enemy attack are fully blocked; only 3 Poison hits HP (9 - 3 = 6).
+        var safe = CombatMathPolicy.Threat(input with { PlayerBlock = 18 });
+        Assert.Equal(0, safe.BlockNeeded);
+        Assert.Equal(6, safe.HpAfter);
+        Assert.False(safe.Lethal);
+    }
 }

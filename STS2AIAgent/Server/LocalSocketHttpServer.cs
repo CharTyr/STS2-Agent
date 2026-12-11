@@ -208,7 +208,11 @@ internal sealed class LocalSocketHttpServer : IDisposable
                     return null;
                 }
 
-                headers[line[..colon].Trim()] = line[(colon + 1)..].Trim();
+                var key = line[..colon].Trim();
+                var value = line[(colon + 1)..].Trim();
+                headers[key] = headers.TryGetValue(key, out var existing) && existing.Length > 0
+                    ? existing + ", " + value
+                    : value;
             }
 
             var target = parts[1];
@@ -254,6 +258,11 @@ internal sealed class LocalSocketHttpServer : IDisposable
                 }
 
                 if (index + size + 2 > raw.Length || output.Length + size > MaxRequestBodyBytes)
+                {
+                    return null;
+                }
+
+                if (raw[index + size] != (byte)'\r' || raw[index + size + 1] != (byte)'\n')
                 {
                     return null;
                 }
@@ -318,17 +327,25 @@ internal sealed class LocalSocketHttpServer : IDisposable
                     return null;
                 }
 
+                var prevLen = (int)head.Length;
                 var available = _end - _start;
-                headerEnd = IndexOfHeaderEnd(_buffer, _start, available);
+                head.Write(_buffer, _start, available);
+                _start = _end;
+
+                var buf = head.GetBuffer();
+                var totalLen = (int)head.Length;
+                var scanStart = Math.Max(0, prevLen - 3);
+                headerEnd = IndexOfHeaderEnd(buf, scanStart, totalLen - scanStart);
                 if (headerEnd >= 0)
                 {
-                    head.Write(_buffer, _start, headerEnd + 4 - _start);
-                    _start = headerEnd + 4;
-                }
-                else
-                {
-                    head.Write(_buffer, _start, available);
-                    _start = _end;
+                    var headLen = headerEnd + 4;
+                    var extra = totalLen - headLen;
+                    if (extra > 0)
+                    {
+                        _start = _end - extra;
+                    }
+
+                    head.SetLength(headLen);
                 }
 
                 if (head.Length > MaxHeaderBytes)
@@ -371,18 +388,23 @@ internal sealed class LocalSocketHttpServer : IDisposable
                 return null;
             }
 
-            byte[] body;
+            byte[]? body;
             if (chunked)
             {
-                body = await ReadChunkedBodyAsync(cancellationToken).ConfigureAwait(false) ?? Array.Empty<byte>();
+                body = await ReadChunkedBodyAsync(cancellationToken).ConfigureAwait(false);
             }
             else if (contentLength > 0)
             {
-                body = await ReadExactlyAsync(contentLength, cancellationToken).ConfigureAwait(false) ?? Array.Empty<byte>();
+                body = await ReadExactlyAsync(contentLength, cancellationToken).ConfigureAwait(false);
             }
             else
             {
                 body = Array.Empty<byte>();
+            }
+
+            if (body == null)
+            {
+                return null;
             }
 
             var parsed = RequestParser.Parse(headBytes, body, port);
@@ -458,7 +480,12 @@ internal sealed class LocalSocketHttpServer : IDisposable
                     while (true)
                     {
                         var trailer = await ReadLineAsync(cancellationToken).ConfigureAwait(false);
-                        if (trailer == null || trailer.Length == 0)
+                        if (trailer == null)
+                        {
+                            return null;
+                        }
+
+                        if (trailer.Length == 0)
                         {
                             break;
                         }
@@ -479,7 +506,11 @@ internal sealed class LocalSocketHttpServer : IDisposable
                 }
 
                 all.Write(chunk, 0, chunk.Length);
-                _ = await ReadLineAsync(cancellationToken).ConfigureAwait(false); // CRLF after the chunk
+                var crlf = await ReadLineAsync(cancellationToken).ConfigureAwait(false); // CRLF after the chunk
+                if (crlf is not { Length: 0 })
+                {
+                    return null;
+                }
             }
         }
 
@@ -574,6 +605,11 @@ internal sealed class LocalSocketHttpServer : IDisposable
 
         public override async Task CompleteAsync()
         {
+            if (_completed)
+            {
+                return;
+            }
+
             await WriteHeadIfNeededAsync().ConfigureAwait(false);
             if (_streaming)
             {
@@ -594,6 +630,11 @@ internal sealed class LocalSocketHttpServer : IDisposable
         internal async Task WriteAsync(ReadOnlyMemory<byte> buffer)
         {
             await WriteHeadIfNeededAsync().ConfigureAwait(false);
+            if (buffer.IsEmpty)
+            {
+                return;
+            }
+
             if (_streaming)
             {
                 var header = Encoding.ASCII.GetBytes($"{buffer.Length:x}\r\n");
@@ -621,7 +662,8 @@ internal sealed class LocalSocketHttpServer : IDisposable
             }
 
             var builder = new StringBuilder();
-            builder.Append(requestVersion).Append(' ').Append(_status).Append(' ').Append(Reason(_status)).Append("\r\n");
+            var version = _streaming ? "HTTP/1.1" : requestVersion;
+            builder.Append(version).Append(' ').Append(_status).Append(' ').Append(Reason(_status)).Append("\r\n");
             if (!string.IsNullOrEmpty(_contentType))
             {
                 builder.Append("Content-Type: ").Append(_contentType).Append("\r\n");
@@ -629,6 +671,11 @@ internal sealed class LocalSocketHttpServer : IDisposable
 
             foreach (var header in _headers)
             {
+                if (header.Key.Equals("Connection", StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
                 builder.Append(header.Key).Append(": ").Append(header.Value).Append("\r\n");
             }
 

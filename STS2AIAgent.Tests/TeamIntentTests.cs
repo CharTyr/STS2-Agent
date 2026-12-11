@@ -134,4 +134,36 @@ internal static class TeamIntentTests
         conversation.Clear();
         Assert.Null(conversation.BuildTeamContext());
     }
+
+    public static void CombatScopeChangeExpiresFocusFireAndTargetAnnounce()
+    {
+        var conversation = new TeamConversation();
+        var turn1 = TeamConversation.CombatScopeFromStateJson("""{"screen":"COMBAT","turn":1,"combat":{"turn":1,"enemies":[{"i":0,"enemy_id":"JAW_WORM"}]}}""");
+        var turn2 = TeamConversation.CombatScopeFromStateJson("""{"screen":"COMBAT","turn":2,"combat":{"turn":2,"enemies":[{"i":0,"enemy_id":"JAW_WORM"}]}}""");
+        var reward = TeamConversation.CombatScopeFromStateJson("""{"screen":"REWARD"}""");
+        Assert.NotNull(turn1);
+        Assert.NotNull(turn2);
+        Assert.Null(reward);
+
+        conversation.ObserveCombatScope(turn1);
+        conversation.Add("user", "kill left", TeamIntent.Parse(Body("""{"intent":{"type":"focus_fire","enemy_index":0}}""")));
+        Assert.NotNull(conversation.LatestFocusFire());
+        Assert.NotNull(conversation.FocusFireInstruction());
+
+        // Same combat turn retains the directive.
+        conversation.ObserveCombatScope(turn1);
+        Assert.Equal(0, conversation.LatestFocusFire()!.enemy_index);
+
+        // Next turn expires stale focus-fire directive, while chat text stays in history.
+        conversation.ObserveCombatScope(turn2);
+        Assert.Null(conversation.LatestFocusFire());
+        Assert.Null(conversation.FocusFireInstruction());
+        Assert.Contains("kill left", conversation.BuildTeamContext()!);
+
+        // A fresh target_announce on turn 2 expires upon leaving combat.
+        conversation.Add("user", "hit right", TeamIntent.Parse(Body("""{"intent":{"type":"target_announce","enemy_index":1}}""")));
+        Assert.Equal(1, conversation.LatestFocusFire()!.enemy_index);
+        conversation.ObserveCombatScope(reward);
+        Assert.Null(conversation.LatestFocusFire());
+    }
 }

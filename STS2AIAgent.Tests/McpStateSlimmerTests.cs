@@ -312,6 +312,22 @@ internal static class McpStateSlimmerTests
         Assert.True(afterDelete.GetProperty("run").TryGetProperty("deck", out _), "DELETE /mcp must clear session dedup.");
     }
 
+    public static void OutcomeUnknownErrorStillSlimsReconciliationState()
+    {
+        var rawCompact = BuildBloatedCombatState();
+        var dedup = new McpSessionDedup();
+        _ = dedup.ApplyToStateJson("sess-err", rawCompact, fullState: false);
+
+        var envelope = $"{{\"status\":\"outcome_unknown\",\"error\":{{\"code\":\"outcome_unknown\",\"message\":\"timed out\"}},\"reconciliation\":{{\"state\":{rawCompact}}}}}";
+        var slimmed = dedup.ApplyToActResultJson("sess-err", envelope, rawState: false);
+        using var doc = JsonDocument.Parse(slimmed);
+        var reconState = doc.RootElement.GetProperty("reconciliation").GetProperty("state");
+        Assert.True(reconState.GetProperty("run").GetProperty("deck_unchanged").GetBoolean());
+        Assert.False(reconState.GetProperty("run").TryGetProperty("deck", out _));
+        Assert.False(reconState.TryGetProperty("glossary", out _));
+        Assert.Equal("outcome_unknown", doc.RootElement.GetProperty("error").GetProperty("code").GetString());
+    }
+
     private static async Task<JsonElement> CallToolAsync(NativeMcpServer server, string session, string name, string argsJson)
     {
         var body = $"{{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/call\",\"params\":{{\"name\":\"{name}\",\"arguments\":{argsJson}}}}}";

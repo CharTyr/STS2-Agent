@@ -816,7 +816,6 @@ internal sealed partial class AgentOverlayHost
 
         current.AttachStateInChat = _attachState?.ButtonPressed ?? true;
         current.AttachScreenshotInChat = _attachShot?.ButtonPressed ?? false;
-        current.McpEnabled = _mcpToggle?.ButtonPressed ?? current.McpEnabled;
         _budgetInputError = null;
         if (_maxTokensEdit != null || _maxRequestsEdit != null)
         {
@@ -849,7 +848,7 @@ internal sealed partial class AgentOverlayHost
         {
             current.LlmRequestTimeoutSeconds =
                 int.TryParse(_llmTimeoutEdit.Text.Trim(), out var seconds) && seconds > 0
-                    ? seconds
+                    ? Math.Min(seconds, 3600)
                     : null;
         }
 
@@ -899,7 +898,7 @@ internal sealed partial class AgentOverlayHost
         {
             current.JevRequestTimeoutSeconds =
                 int.TryParse(_jevTimeoutEdit.Text.Trim(), out var jevSeconds) && jevSeconds > 0
-                    ? jevSeconds
+                    ? Math.Min(jevSeconds, 3600)
                     : null;
         }
 

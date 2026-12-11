@@ -207,14 +207,25 @@ internal sealed partial class AgentOverlayHost
         SaveSettingsFromUi();
         if (!ReferenceEquals(before, AgentRuntime.Instance.Settings))
             await SaveSettingsAndSyncJevAsync();
-        await GameThread.InvokeAsync(() =>
+        try
         {
-            if (_jevTestStatus != null && _jevTestStatus.IsInsideTree()) UiFactory.SetStatusLine(_jevTestStatus, Loc.T("正在测试…"));
-        });
+            await GameThread.InvokeAsync(() =>
+            {
+                if (_jevTestStatus != null && GodotObject.IsInstanceValid(_jevTestStatus) && _jevTestStatus.IsInsideTree())
+                    UiFactory.SetStatusLine(_jevTestStatus, Loc.T("正在测试…"));
+            });
+        }
+        catch (InvalidOperationException) { return; }
+
         var result = await AgentRuntime.Instance.TestJevConnectionAsync(CancellationToken.None);
-        await GameThread.InvokeAsync(() =>
+        try
         {
-            if (_jevTestStatus != null && _jevTestStatus.IsInsideTree()) UiFactory.SetStatusLine(_jevTestStatus, result);
-        });
+            await GameThread.InvokeAsync(() =>
+            {
+                if (_jevTestStatus != null && GodotObject.IsInstanceValid(_jevTestStatus) && _jevTestStatus.IsInsideTree())
+                    UiFactory.SetStatusLine(_jevTestStatus, result);
+            });
+        }
+        catch (InvalidOperationException) { }
     }
 }

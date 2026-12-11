@@ -85,13 +85,12 @@ internal static class ScreenshotService
             // -- which on a minimized or occluded window is never, so every failed capture leaked a
             // connection. Disconnecting on every path keeps the renderer's connection list clean.
             var frameDrawn = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            // onFrame disconnects itself when the frame lands; the finally below covers the paths
-            // where no frame ever comes (timeout / cancellation).
+            // Only the game-thread finally disconnects onFrame so RenderingServer signal list
+            // mutations never run concurrently from the render thread.
             Callable onFrame = default;
             onFrame = Callable.From(() =>
             {
                 frameDrawn.TrySetResult();
-                RenderingServer.Singleton.Disconnect(RenderingServer.SignalName.FramePostDraw, onFrame);
             });
             RenderingServer.Singleton.Connect(RenderingServer.SignalName.FramePostDraw, onFrame);
             try
@@ -100,6 +99,7 @@ internal static class ScreenshotService
                 var completed = await Task.WhenAny(frameDrawn.Task, timeout).ConfigureAwait(true);
                 if (completed != frameDrawn.Task)
                 {
+                    cancellationToken.ThrowIfCancellationRequested();
                     return false;
                 }
 

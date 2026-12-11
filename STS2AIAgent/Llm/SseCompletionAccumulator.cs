@@ -79,12 +79,34 @@ internal sealed class SseCompletionAccumulator
 
         using (document)
         {
-            if (OpenAiCompatibleClient.ReadUsage(document.RootElement) is { } chunkUsage)
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+            {
+                return false;
+            }
+
+            if (root.TryGetProperty("error", out var errorElement) &&
+                errorElement.ValueKind is not JsonValueKind.Null and not JsonValueKind.Undefined)
+            {
+                var message = OpenAiCompatibleClient.ReadErrorMessage(errorElement, data);
+                var statusCode = OpenAiCompatibleClient.ReadErrorStatusCode(errorElement);
+                if (statusCode is >= 400 and <= 599)
+                {
+                    throw new LlmException(
+                        $"LLM HTTP {statusCode}: {message}",
+                        statusCode.Value,
+                        OpenAiCompatibleClient.HasContextLimitCode(data));
+                }
+
+                throw new LlmException(message);
+            }
+
+            if (OpenAiCompatibleClient.ReadUsage(root) is { } chunkUsage)
             {
                 _usage = chunkUsage;
             }
 
-            if (!document.RootElement.TryGetProperty("choices", out var choices) ||
+            if (!root.TryGetProperty("choices", out var choices) ||
                 choices.ValueKind != JsonValueKind.Array ||
                 choices.GetArrayLength() == 0)
             {
@@ -92,6 +114,11 @@ internal sealed class SseCompletionAccumulator
             }
 
             var choice = choices[0];
+            if (choice.ValueKind != JsonValueKind.Object)
+            {
+                return false;
+            }
+
             if (string.IsNullOrEmpty(_finishReason) &&
                 choice.TryGetProperty("finish_reason", out var finishElement) &&
                 finishElement.ValueKind == JsonValueKind.String)
@@ -100,11 +127,11 @@ internal sealed class SseCompletionAccumulator
             }
 
             var reasoningBefore = _reasoning.Length;
-            if (choice.TryGetProperty("delta", out var delta))
+            if (choice.TryGetProperty("delta", out var delta) && delta.ValueKind == JsonValueKind.Object)
             {
                 AccumulateDelta(delta, _content, _reasoning, _toolCalls);
             }
-            else if (choice.TryGetProperty("message", out _))
+            else if (choice.TryGetProperty("message", out var messageElement) && messageElement.ValueKind == JsonValueKind.Object)
             {
                 var parsed = OpenAiCompatibleClient.ParseCompletion(data);
                 if (!string.IsNullOrEmpty(parsed.Content))
@@ -183,9 +210,19 @@ internal sealed class SseCompletionAccumulator
 
         foreach (var call in calls.EnumerateArray())
         {
-            var index = 0;
-            if (call.TryGetProperty("index", out var indexElement) && indexElement.TryGetInt32(out var parsedIndex))
+            if (call.ValueKind != JsonValueKind.Object)
             {
+                continue;
+            }
+
+            var index = 0;
+            if (call.TryGetProperty("index", out var indexElement))
+            {
+                if (indexElement.ValueKind != JsonValueKind.Number || !indexElement.TryGetInt32(out var parsedIndex) || parsedIndex < 0)
+                {
+                    continue;
+                }
+
                 index = parsedIndex;
             }
 
@@ -207,9 +244,11 @@ internal sealed class SseCompletionAccumulator
                 continue;
             }
 
-            if (function.TryGetProperty("name", out var nameElement) && nameElement.ValueKind == JsonValueKind.String)
+            if (function.TryGetProperty("name", out var nameElement) &&
+                nameElement.ValueKind == JsonValueKind.String &&
+                nameElement.GetString() is { Length: > 0 } streamedName)
             {
-                acc.Name = nameElement.GetString();
+                acc.Name = streamedName;
             }
 
             if (function.TryGetProperty("arguments", out var argsElement))

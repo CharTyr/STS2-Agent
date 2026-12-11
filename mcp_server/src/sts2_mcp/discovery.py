@@ -1,6 +1,7 @@
 """Resolve live local instances from mod-written hints, verified against /health."""
 from __future__ import annotations
 
+import http.client
 import json
 import os
 from pathlib import Path
@@ -80,7 +81,7 @@ def discover_base_url() -> str:
                     and data.get("process_id") == pid and data.get("api_port") == port
                     and data.get("instance_role") == role and data.get("status") in {"ready", "degraded"}):
                 matches.add(url)
-        except (OSError, ValueError, KeyError, TypeError):
+        except (OSError, ValueError, KeyError, TypeError, http.client.HTTPException):
             continue
     if len(matches) > 1:
         raise ValueError("Multiple matching game instances. Set STS2_API_INSTANCE to a process ID or STS2_API_BASE_URL explicitly.")

@@ -416,6 +416,118 @@ internal static class CompanionStartupTests
         Assert.False(CoopLaunchPolicy.WaitsForHumanChoice("CHARACTER_SELECT", new[] { "unready" }, hasLobby: true, autoSelectCharacter: false));
     }
 
+    public static void ExternalCompanionBootstrapYieldsAtRunChoiceScreens()
+    {
+        // Pre-run machine steps still run in external mode so the companion joins and enters the run.
+        Assert.Equal("dismiss_modal", CoopLaunchPolicy.NextCompanionBootstrapAction(
+            "MODAL",
+            new[] { "confirm_modal", "dismiss_modal" },
+            hasLobby: false,
+            autoSelectCharacter: false,
+            externalCompanion: true));
+        Assert.Equal("join_multiplayer_lobby", CoopLaunchPolicy.NextCompanionBootstrapAction(
+            "MULTIPLAYER_LOBBY",
+            new[] { "join_multiplayer_lobby" },
+            hasLobby: false,
+            autoSelectCharacter: false,
+            externalCompanion: true));
+        Assert.Equal("embark", CoopLaunchPolicy.NextCompanionBootstrapAction(
+            "CHARACTER_SELECT",
+            new[] { "select_character", "embark" },
+            hasLobby: true,
+            autoSelectCharacter: true,
+            externalCompanion: true));
+        Assert.True(CoopLaunchPolicy.NextCompanionBootstrapAction(
+            "CHARACTER_SELECT",
+            new[] { "select_character", "embark" },
+            hasLobby: true,
+            autoSelectCharacter: false,
+            externalCompanion: true) == null);
+        Assert.Equal("embark", CoopLaunchPolicy.NextCompanionBootstrapAction(
+            "MULTIPLAYER_LOAD",
+            new[] { "embark" },
+            hasLobby: true,
+            autoSelectCharacter: false,
+            externalCompanion: true));
+        Assert.False(CoopLaunchPolicy.CompanionHasJoinedRun("MAIN_MENU", Array.Empty<string>(), externalCompanion: true));
+        Assert.False(CoopLaunchPolicy.CompanionHasJoinedRun("MULTIPLAYER_LOBBY", new[] { "join_multiplayer_lobby" }, externalCompanion: true));
+        Assert.False(CoopLaunchPolicy.CompanionHasJoinedRun("CHARACTER_SELECT", new[] { "embark" }, externalCompanion: true));
+        Assert.False(CoopLaunchPolicy.CompanionHasJoinedRun("MULTIPLAYER_LOAD", new[] { "embark" }, externalCompanion: true));
+        Assert.False(CoopLaunchPolicy.CompanionHasJoinedRun("MODAL", new[] { "dismiss_modal" }, externalCompanion: true));
+
+        // Issue #267: once the run opens (new run at Neow, or continued co-op save at an event/reward/card pick),
+        // external-agent mode must never click index 0 and must immediately finish bootstrap for external control.
+        var runChoiceCases = new (string Screen, string[] Actions)[]
+        {
+            ("EVENT", new[] { "choose_event_option" }),
+            ("EVENT", new[] { "proceed" }),
+            ("EVENT", Array.Empty<string>()),
+            ("event", new[] { "choose_event_option" }),
+            ("REWARD", new[] { "resolve_rewards", "collect_rewards_and_proceed", "claim_reward" }),
+            ("REWARD", new[] { "choose_reward_card", "skip_reward_cards" }),
+            ("CARD_REWARD", new[] { "choose_reward_card", "skip_reward_cards" }),
+            ("BUNDLE_SELECTION", new[] { "choose_bundle", "confirm_bundle" }),
+            ("BUNDLES", new[] { "choose_bundle" }),
+            ("CARD_SELECTION", new[] { "select_deck_card", "confirm_selection" }),
+            ("CAPSTONE_SELECTION", new[] { "choose_capstone_option" }),
+            ("CAPSTONE", new[] { "choose_capstone_option" }),
+        };
+
+        foreach (var (screen, actions) in runChoiceCases)
+        {
+            Assert.True(
+                CoopLaunchPolicy.NextCompanionBootstrapAction(
+                    screen,
+                    actions,
+                    hasLobby: true,
+                    autoSelectCharacter: false,
+                    externalCompanion: true) == null,
+                $"External companion bootstrap must not auto-act on {screen}.");
+            Assert.True(
+                CoopLaunchPolicy.NextCompanionBootstrapAction(
+                    screen,
+                    actions,
+                    hasLobby: true,
+                    autoSelectCharacter: true,
+                    externalCompanion: true) == null,
+                $"External companion bootstrap must not auto-act on {screen} even with autoSelectCharacter=true.");
+            Assert.True(
+                CoopLaunchPolicy.CompanionHasJoinedRun(screen, actions, externalCompanion: true),
+                $"External companion bootstrap must mark {screen} as joined so control hands off immediately.");
+        }
+
+        // FAKE_MERCHANT is an in-run room and completes bootstrap in both modes.
+        Assert.True(CoopLaunchPolicy.CompanionHasJoinedRun("FAKE_MERCHANT", Array.Empty<string>(), externalCompanion: true));
+        Assert.True(CoopLaunchPolicy.CompanionHasJoinedRun("FAKE_MERCHANT", Array.Empty<string>(), externalCompanion: false));
+
+        // Built-in auto-play keeps its existing bootstrap behavior on personal setup screens.
+        Assert.Equal("choose_event_option", CoopLaunchPolicy.NextCompanionBootstrapAction(
+            "EVENT",
+            new[] { "choose_event_option" },
+            hasLobby: true,
+            autoSelectCharacter: true,
+            externalCompanion: false));
+        Assert.False(CoopLaunchPolicy.CompanionHasJoinedRun("EVENT", new[] { "choose_event_option" }, externalCompanion: false));
+        Assert.False(CoopLaunchPolicy.CompanionHasJoinedRun("REWARD", new[] { "claim_reward" }, externalCompanion: false));
+
+        // Wiring contract: AgentRuntime passes _externalCompanion into RunCompanionBootstrapAsync,
+        // and RunCompanionBootstrapAsync forwards it to both CoopLaunchPolicy decisions.
+        var runtime = AgentSourceFixture.ReadAgentRuntime();
+        var entryBody = AgentSourceFixture.MethodBody(runtime, "CompanionEntryAsync");
+        Assert.Contains(
+            "DualInstanceCoordinator.RunCompanionBootstrapAsync(cancellationToken, _externalCompanion)",
+            entryBody,
+            StringComparison.Ordinal);
+
+        var coordinator = AgentSourceFixture.Read("STS2AIAgent/Multiplayer/DualInstanceCoordinator.cs");
+        var bootstrapBody = AgentSourceFixture.MethodBody(coordinator, "RunCompanionBootstrapAsync");
+        Assert.Contains("externalCompanion);", bootstrapBody, StringComparison.Ordinal);
+        Assert.Contains(
+            "CoopLaunchPolicy.CompanionHasJoinedRun(snapshot.Screen, snapshot.Actions, externalCompanion)",
+            bootstrapBody,
+            StringComparison.Ordinal);
+    }
+
     public static void HealthRequiresExactCompanionIdentity()
     {
         string Health(int pid = 123, int port = 8081, string role = "companion", string service = "sts2-ai-agent", string status = "ready") =>

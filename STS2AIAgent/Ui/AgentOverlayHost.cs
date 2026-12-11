@@ -497,6 +497,7 @@ internal sealed partial class AgentOverlayHost
         {
             _hotkeyName = hotkeyName;
             OverlayHotkey.TryParse(hotkeyName, out _hotkey);
+            _pauseHotkeyName = null;
             if (_hideButton != null) _hideButton.TooltipText = Loc.T("热键 {0}", hotkeyName);
             if (_edgeTab != null) _edgeTab.TooltipText = Loc.T("热键 {0}", hotkeyName);
         }
@@ -556,7 +557,12 @@ internal sealed partial class AgentOverlayHost
                     // A circuit-breaker cooldown can expire without raising a runtime event.
                     // Refresh its reading on the play-page tick so the warning clears on time.
                     var settings = AgentRuntime.Instance.Settings;
-                    RefreshJevReading(settings.OverlayPlayMode == "coop", settings);
+                    var coopMode = settings.OverlayPlayMode == "coop";
+                    RefreshJevReading(coopMode, settings);
+                    if (coopMode)
+                    {
+                        RefreshTeamQuickTargets();
+                    }
                     // Cached inside the runtime and throttled there: this runs on the game thread, so
                     // it asks for a refresh and renders whatever the last one produced.
                     AgentRuntime.Instance.RequestTeammateStatusRefresh();
@@ -588,6 +594,8 @@ internal sealed partial class AgentOverlayHost
     private void TearDown()
     {
         FlushSettingsIfDirty();
+        AgentRuntime.Instance.Changed -= OnRunSummaryRuntimeChanged;
+        _runSummaryCard = null;
 
         if (_languageHooked)
         {

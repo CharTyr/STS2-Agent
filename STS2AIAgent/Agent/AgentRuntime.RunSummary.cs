@@ -306,12 +306,13 @@ internal sealed partial class AgentRuntime
     /// </summary>
     public string RunJournalDigestForState(string? compactStateJson, int maxChars = RunSummary.MaxDigestChars)
     {
-        return RunJournalDigest(null, ReadCompactCharacterName(compactStateJson), maxChars);
+        var (characterId, characterName) = ReadCompactCharacter(compactStateJson);
+        return RunJournalDigest(characterId, characterName, maxChars);
     }
 
-    private static string? ReadCompactCharacterName(string? compactStateJson)
+    private static (string? CharacterId, string? CharacterName) ReadCompactCharacter(string? compactStateJson)
     {
-        if (string.IsNullOrWhiteSpace(compactStateJson)) return null;
+        if (string.IsNullOrWhiteSpace(compactStateJson)) return (null, null);
         try
         {
             using var document = JsonDocument.Parse(compactStateJson);
@@ -320,16 +321,34 @@ internal sealed partial class AgentRuntime
                 !root.TryGetProperty("run", out var run) ||
                 run.ValueKind != JsonValueKind.Object)
             {
-                return null;
+                return (null, null);
             }
 
-            return run.TryGetProperty("character", out var character) && character.ValueKind == JsonValueKind.String
+            var name = run.TryGetProperty("character", out var character) && character.ValueKind == JsonValueKind.String
                 ? character.GetString()
                 : null;
+            string? id = run.TryGetProperty("character_id", out var runCharId) && runCharId.ValueKind == JsonValueKind.String
+                ? runCharId.GetString()
+                : null;
+            if (string.IsNullOrWhiteSpace(id) && run.TryGetProperty("players", out var players) && players.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var player in players.EnumerateArray())
+                {
+                    if (player.ValueKind == JsonValueKind.Object
+                        && player.TryGetProperty("is_local", out var isLocal) && isLocal.ValueKind == JsonValueKind.True
+                        && player.TryGetProperty("character_id", out var playerCharId) && playerCharId.ValueKind == JsonValueKind.String)
+                    {
+                        id = playerCharId.GetString();
+                        break;
+                    }
+                }
+            }
+
+            return (id, name);
         }
         catch (JsonException)
         {
-            return null;
+            return (null, null);
         }
     }
 

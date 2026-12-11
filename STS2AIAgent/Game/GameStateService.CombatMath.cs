@@ -209,20 +209,24 @@ internal static partial class GameStateService
         }
 
         var (orbBlock, orbDamage) = ReadEndOfTurnOrbEffects(combatState, localPlayer);
+        var (unblockableSelfDamage, blockableSelfDamage) = playerCreature == null
+            ? (0, 0)
+            : ReadEndOfTurnSelfDamage(playerCreature);
         var availableArrows = combat.player.arrows.Count(arrow => arrow.available);
         var canPayExcessEnergyWithStars = localPlayer != null && SafeReadExcessEnergyWithStars(combatState, localPlayer);
         var input = new CombatMathInput(
             combat.player.current_hp,
             combat.player.block,
             combat.player.energy,
-            playerCreature == null ? 0 : ReadEndOfTurnSelfDamage(playerCreature),
+            unblockableSelfDamage,
             enemyMath,
             cards,
             combat.player.stars,
             availableArrows,
             orbBlock,
             orbDamage,
-            canPayExcessEnergyWithStars);
+            canPayExcessEnergyWithStars,
+            blockableSelfDamage);
         var threat = CombatMathPolicy.Threat(input);
         var kills = CombatMathPolicy.KillOptions(input);
         var block = CombatMathPolicy.MaxBlock(input);
@@ -496,22 +500,27 @@ internal static partial class GameStateService
     /// Magic Bomb at turn end), summed. Doom is not damage and reaches the threat through
     /// <c>end_turn_will_kill_player</c>.
     /// </summary>
-    private static int ReadEndOfTurnSelfDamage(Creature playerCreature)
+    private static (int Unblockable, int Blockable) ReadEndOfTurnSelfDamage(Creature playerCreature)
     {
-        var total = 0;
+        var unblockable = 0;
+        var blockable = 0;
         foreach (var power in playerCreature.Powers)
         {
-            var damage = power switch
+            switch (power)
             {
-                PoisonPower poison => SafeReadNullableInt(() => poison.CalculateTotalDamageNextTurn()),
-                ConstrictPower constrict => SafeReadNullableInt(() => constrict.Amount),
-                MagicBombPower magicBomb => SafeReadNullableInt(() => magicBomb.Amount),
-                _ => null
-            };
-            total += Math.Max(0, damage.GetValueOrDefault());
+                case PoisonPower poison:
+                    unblockable += Math.Max(0, SafeReadNullableInt(() => poison.CalculateTotalDamageNextTurn()).GetValueOrDefault());
+                    break;
+                case ConstrictPower constrict:
+                    blockable += Math.Max(0, SafeReadNullableInt(() => constrict.Amount).GetValueOrDefault());
+                    break;
+                case MagicBombPower magicBomb:
+                    unblockable += Math.Max(0, SafeReadNullableInt(() => magicBomb.Amount).GetValueOrDefault());
+                    break;
+            }
         }
 
-        return total;
+        return (unblockable, blockable);
     }
 
 }

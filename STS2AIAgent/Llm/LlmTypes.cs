@@ -83,7 +83,7 @@ internal sealed class DefaultLlmClientFactory : ILlmClientFactory
 {
     private static readonly HttpClient SharedHttp = new()
     {
-        Timeout = TimeSpan.FromMinutes(11)
+        Timeout = Timeout.InfiniteTimeSpan
     };
 
     public ILlmClient Create(LlmEndpoint endpoint, TimeSpan? requestTimeout = null)

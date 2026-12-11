@@ -152,7 +152,7 @@ def create_network_app(
                 }
             )
         try:
-            health = health_client.get_health()
+            health = await asyncio.to_thread(health_client.get_health)
             if detailed:
                 payload["sts2"] = health
             return JSONResponse(payload, status_code=200)

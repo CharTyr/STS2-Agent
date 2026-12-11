@@ -166,8 +166,9 @@ internal static class GameDataFilter
     {
         var items = FindItems(source, itemIds);
         var scene = DetectScene(screen);
+        var normalizedCollection = (collection ?? string.Empty).Trim();
         if (!SceneFieldSets.TryGetValue(scene, out var fieldSets) ||
-            !fieldSets.TryGetValue(collection, out var fields))
+            !fieldSets.TryGetValue(normalizedCollection, out var fields))
         {
             return items;
         }

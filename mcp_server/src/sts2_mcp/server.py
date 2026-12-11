@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import os
 import threading
 import time
@@ -40,6 +41,7 @@ from .game_data import (
     _load_game_data_collection,
     _lookup_game_data_item,
     _reset_game_data_cache,
+    _validate_collection_name,
     derive_relevant_item_ids,
     get_game_data_items_fields,
     scene_field_set,
@@ -64,10 +66,12 @@ def _action_name(action: Any) -> str | None:
 def _action_signature(actions: Any) -> str:
     if not isinstance(actions, list):
         return ""
-    return "|".join(sorted(name for action in actions if (name := _action_name(action))))
+    return "|".join(sorted(name for action in actions if (name := _action_name(action)) and name not in PASSIVE_ACTIONS))
 
 
-
+def _clamp_timeout(timeout_seconds: float, default: float = 20.0) -> float:
+    value = float(timeout_seconds)
+    return default if not math.isfinite(value) else min(120.0, max(0.1, value))
 
 
 def _env_flag(name: str, default: bool = False) -> bool:
@@ -159,7 +163,7 @@ def create_server(client: Sts2Client | None = None, tool_profile: str | None = N
         monotonic: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,
     ) -> dict[str, Any]:
-        timeout = max(0.1, float(timeout_seconds))
+        timeout = _clamp_timeout(timeout_seconds)
         actionable_events = {
             "player_action_window_opened",
             "route_decision_required",
@@ -471,16 +475,13 @@ def create_server(client: Sts2Client | None = None, tool_profile: str | None = N
         ],
     ) -> dict[str, Any]:
         """Look up several entities by id when missing mechanics need comparison."""
-        if not item_ids:
-            return {}
-
         try:
+            _validate_collection_name(collection)
+            if not item_ids or not item_ids.strip():
+                return {}
             index = _ensure_game_data_index(collection)
             ids = [s.strip() for s in item_ids.split(ITEM_IDS_SEPARATOR) if s.strip()]
-            result: dict[str, Any] = {}
-            for i in ids:
-                result[i] = _lookup_game_data_item(index=index, item_id=i)
-            return result
+            return {i: _lookup_game_data_item(index=index, item_id=i) for i in ids}
         except (KeyError, RuntimeError, TypeError) as exc:
             return _build_game_data_tool_error(collection=collection, exc=exc)
 
@@ -506,25 +507,20 @@ def create_server(client: Sts2Client | None = None, tool_profile: str | None = N
         The scene decides which fields come back: combat, shop, event, reward, card_selection,
         chest, bundle_selection, else menu.
         """
-        # Auto-detect current scene from game state
-        state = sts2.get_state()
-        screen = state.get("screen", "")
-        scene = _detect_scene_from_screen(screen)
-        resolved_ids = item_ids or ITEM_IDS_SEPARATOR.join(
-            derive_relevant_item_ids(state, collection, screen)
-        )
         try:
-            # Case-insensitive on both names, the way the C# mirror's dictionaries are: the caller
-            # spells the collection by hand, so "Cards" has to project exactly like "cards".
+            _validate_collection_name(collection)
+            state = sts2.get_state()
+            screen = state.get("screen", "")
+            scene = _detect_scene_from_screen(screen)
+            resolved_ids = item_ids.strip() or ITEM_IDS_SEPARATOR.join(derive_relevant_item_ids(state, collection, screen))
             suggested_fields = scene_field_set(scene, collection)
             if not suggested_fields:
-                # Fallback to basic query if no scene-specific fields defined
                 return get_game_data_items(collection=collection, item_ids=resolved_ids)
-
-            return get_game_data_items_fields(
+            return get_game_data_items_fields(collection=collection, item_ids=resolved_ids, fields=",".join(suggested_fields))
+        except Sts2ApiError as exc:
+            return _build_game_data_tool_error(
                 collection=collection,
-                item_ids=resolved_ids,
-                fields=",".join(suggested_fields),
+                exc=GameDataUnavailableError(str(exc), code=exc.code or "game_data_unavailable", status_code=exc.status_code, retryable=exc.retryable),
             )
         except (KeyError, RuntimeError, TypeError) as exc:
             return _build_game_data_tool_error(collection=collection, exc=exc)
@@ -541,7 +537,7 @@ def create_server(client: Sts2Client | None = None, tool_profile: str | None = N
         ] = 20.0,
     ) -> dict[str, Any]:
         """Wait for one matching game event from `/events/stream`; `matched=false` on timeout."""
-        timeout = max(0.1, float(timeout_seconds))
+        timeout = _clamp_timeout(timeout_seconds)
         target_names = [name.strip() for name in event_names.split(",") if name.strip()]
         event = sts2.wait_for_event(
             event_names=target_names or None,

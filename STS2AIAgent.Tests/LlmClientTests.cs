@@ -437,6 +437,74 @@ internal static class OpenAiCompatibleClientTests
         Assert.Equal("length", completion.FinishReason);
     }
 
+    public static async Task SseErrorsEmojiChunkBoundaryAndKeyRedaction()
+    {
+        // 1. Empty "name": "" chunk must not erase an earlier tool name, and non-object delta/index must not throw.
+        const string messySse = """
+        data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"act","arguments":"{\"action\":"}}]}}]}
+        data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"name":"","arguments":"\"end_turn\"}"}},{"index":"bad","function":{"name":"ignored"}}]}}]}
+        data: {"choices":[null,{"delta":null}]}
+        data: [DONE]
+        """;
+        var parsed = OpenAiCompatibleClient.ParseSsePayload(messySse);
+        Assert.Single(parsed.ToolCalls);
+        Assert.Equal("act", parsed.ToolCalls[0].Name);
+        Assert.Equal("""{"action":"end_turn"}""", parsed.ToolCalls[0].ArgumentsJson);
+
+        // 2. In-band SSE error payload throws LlmException with structured HTTP status when present.
+        const string sseError = """
+        data: {"error":{"message":"rate limited","status":429}}
+        """;
+        LlmException? sseEx = null;
+        try { _ = OpenAiCompatibleClient.ParseSsePayload(sseError); }
+        catch (LlmException ex) { sseEx = ex; }
+        Assert.NotNull(sseEx);
+        Assert.Equal(429, sseEx!.StatusCode);
+        Assert.Contains("rate limited", sseEx.Message);
+
+        // 3. Streaming UTF-8 4-byte emoji split across 4096-byte buffer boundary decodes cleanly without corruption.
+        var emoji = "\U0001F525"; // 🔥 (4 UTF-8 bytes)
+        var filler = new string('a', 4094);
+        var sseBytes = Encoding.UTF8.GetBytes($"data: {{\"choices\":[{{\"delta\":{{\"content\":\"{filler}{emoji}end\"}}}}]}}\n\ndata: [DONE]\n\n");
+        var streamHandler = new ByteChunkHandler(sseBytes, "text/event-stream");
+        var streamClient = new OpenAiCompatibleClient(
+            new LlmEndpoint { BaseUrl = "https://example.test/v1", ApiKey = "sk-secret-key-99999" },
+            streamHandler);
+        var streamed = await streamClient.CompleteAsync(new LlmRequest
+        {
+            Model = "test-model",
+            Stream = true,
+            Messages = new[] { new LlmMessage { Role = "user", Content = "hi" } }
+        }, CancellationToken.None);
+        Assert.Equal(filler + emoji + "end", streamed.Content);
+
+        // 4. HTTP error messages redact both the configured endpoint API key and token patterns.
+        const string secret = "custom-token-abc123456";
+        var errHandler = new ScriptedHandler((HttpStatusCode.Unauthorized, $"{{\"error\":{{\"message\":\"bad key {secret} and sk-abcdefghijklmnop\"}}}}"));
+        var errClient = new OpenAiCompatibleClient(
+            new LlmEndpoint { BaseUrl = "https://example.test/v1", ApiKey = secret },
+            errHandler);
+        LlmException? authEx = null;
+        try { await errClient.PingAsync("test-model", CancellationToken.None); }
+        catch (LlmException ex) { authEx = ex; }
+        Assert.NotNull(authEx);
+        Assert.False(authEx!.Message.Contains(secret, StringComparison.Ordinal), "Configured API key must be redacted from LlmException.");
+        Assert.False(authEx.Message.Contains("sk-abcdefghijklmnop", StringComparison.Ordinal), "Standard API key pattern must be redacted.");
+    }
+
+    private sealed class ByteChunkHandler(byte[] bytes, string mediaType) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var resp = new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StreamContent(new MemoryStream(bytes))
+            };
+            resp.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue(mediaType);
+            return Task.FromResult(resp);
+        }
+    }
+
     public static void LlmUsage_CombineAndAdd()
     {
         var u1 = new LlmUsage { PromptTokens = 10, CompletionTokens = 5, TotalTokens = 15 };

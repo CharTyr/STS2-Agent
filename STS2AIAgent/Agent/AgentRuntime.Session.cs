@@ -107,6 +107,11 @@ internal sealed partial class AgentRuntime
     // ended. `run_unknown` alone occurs transiently in run/unlock screens and must not clear it.
     internal void ObserveSessionStateSnapshot(string? runId, string? screen, string? phase)
     {
+        if (!string.Equals(screen, "COMBAT", StringComparison.OrdinalIgnoreCase))
+        {
+            _teamConversation.ObserveCombatScope(null);
+        }
+
         // A GAME_OVER frame is the only evidence a run actually finished. It is noted here because this
         // method is the one place a fresh raw game-thread state is confirmed; leaving the run for the
         // menu, or a changed run id, is deliberately not treated as a finish.
@@ -207,6 +212,7 @@ internal sealed partial class AgentRuntime
 
     private void ObserveSessionState(string json)
     {
+        _teamConversation.ObserveCombatScope(TeamConversation.CombatScopeFromStateJson(json));
         using var document = JsonDocument.Parse(json);
         if (document.RootElement.ValueKind == JsonValueKind.Object
             && document.RootElement.TryGetProperty("run_id", out var id) && id.ValueKind == JsonValueKind.String)

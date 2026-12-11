@@ -13,6 +13,7 @@ internal static class DeckStatsPolicyTests
     {
         CountsTypesUpgradesAndTheStarterDeck();
         XCostCardsStayOutOfTheCostNumbers();
+        NegativeSentinelCostCursesStayOutOfCostNumbers();
         EmptyDeckSummarizesToZeros();
         StarterCountsNeedTheCardPrefixAndTheType();
         UnknownTypesStillCount();
@@ -66,6 +67,24 @@ internal static class DeckStatsPolicyTests
         Assert.Equal(0.5, stats.AverageCost, "the 1 and the real 0 are costed; the X-cost card is not");
         Assert.Equal(1, stats.ZeroCost);
         Assert.Equal(1, stats.Attacks, "the X-cost attack still counts as an attack");
+    }
+
+    /// <summary>Unplayable curses/statuses carry sentinel energy cost -1 and must not skew AverageCost or ZeroCost.</summary>
+    public static void NegativeSentinelCostCursesStayOutOfCostNumbers()
+    {
+        var stats = DeckStatsPolicy.Summarize(new[]
+        {
+            Card("AscendersBane", "Curse", -1, rarity: "Basic"),
+            Card("Wound", "Status", -1),
+            Card("StrikeIronclad", "Attack", 1, rarity: "Basic"),
+            Card("Bash", "Attack", 2, rarity: "Basic")
+        });
+
+        Assert.Equal(4, stats.Count);
+        Assert.Equal(1, stats.Curses);
+        Assert.Equal(1, stats.Statuses);
+        Assert.Equal(1.5, stats.AverageCost, "only costs 1 and 2 are averaged; -1 sentinels are excluded");
+        Assert.Equal(0, stats.ZeroCost, "negative sentinel costs must not be counted as 0-cost");
     }
 
     public static void EmptyDeckSummarizesToZeros()

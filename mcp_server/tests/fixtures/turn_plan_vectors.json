@@ -77,7 +77,13 @@
         {"i": 0, "cid": 11, "line": "Strike", "playable": true, "targets": [0, 1]},
         {"i": 1, "cid": 12, "line": "Defend", "playable": true, "targets": []},
         {"i": 2, "cid": 13, "line": "Bash", "playable": false, "targets": [0, 1]},
-        {"i": 3, "cid": 14, "line": "Pommel", "playable": true, "targets": [1]}
+        {"i": 3, "cid": 14, "line": "Pommel", "playable": true, "targets": [1]},
+        {"i": 4, "cid": 15, "line": "Inspire", "playable": true, "target_type": "AnyAlly", "target_index_space": "players", "targets": [1]}
+      ],
+      "players": [
+        {"i": 0, "alive": true, "is_local": true},
+        {"i": 1, "alive": true, "is_local": false},
+        {"i": 2, "alive": false, "is_local": false}
       ],
       "enemies": [
         {"i": 0, "hp": "0/40", "alive": false, "hittable": false},
@@ -91,6 +97,8 @@
     {"name": "dead target stops", "step": {"action": "play_card", "card_cid": 11, "target_index": 0}, "require_cid": true, "expect": {"stop_reason": "target_gone"}},
     {"name": "only standing target is filled in", "step": {"action": "play_card", "card_cid": 11}, "require_cid": true, "expect": {"stop_reason": null, "card_index": 0, "target_index": 1, "option_index": null}},
     {"name": "target not offered by the card", "step": {"action": "play_card", "card_cid": 14, "target_index": 0}, "require_cid": true, "expect": {"stop_reason": "target_gone"}},
+    {"name": "ally-targeted card validates against combat.players", "step": {"action": "play_card", "card_cid": 15, "target_index": 1}, "require_cid": true, "expect": {"stop_reason": null, "card_index": 4, "target_index": 1, "option_index": null}},
+    {"name": "ally-targeted card stops when ally target is dead", "step": {"action": "play_card", "card_cid": 15, "target_index": 2}, "require_cid": true, "expect": {"stop_reason": "target_gone"}},
     {"name": "card that left the hand", "step": {"action": "play_card", "card_cid": 99}, "require_cid": true, "expect": {"stop_reason": "card_gone"}},
     {"name": "unplayable card", "step": {"action": "play_card", "card_cid": 13, "target_index": 1}, "require_cid": true, "expect": {"stop_reason": "card_unplayable"}},
     {"name": "position only is refused in then", "step": {"action": "play_card", "card_index": 1}, "require_cid": true, "expect": {"stop_reason": "illegal_action"}},

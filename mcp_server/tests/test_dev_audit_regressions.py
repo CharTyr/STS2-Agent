@@ -105,6 +105,194 @@ class DevAuditRegressionTests(unittest.TestCase):
         self.assertLessEqual(opened.call_count, 4)
         self.assertLessEqual(now[0], 0.31)
 
+    def test_game_data_rejects_path_traversal_and_handles_dirty_items(self) -> None:
+        from sts2_mcp import game_data
+
+        game_data._reset_game_data_cache()
+        try:
+            with self.assertRaises(KeyError):
+                game_data._validate_collection_name("../state")
+
+            # Empty item_ids still validates collection before returning.
+            with self.assertRaises(KeyError):
+                game_data.get_game_data_items_fields("../state", "", None)
+
+            # Non-dict items in collection list are skipped safely, and case/whitespace normalized.
+            with patch.object(game_data, "_load_game_data_collection", return_value=["bad", {"id": "STRIKE", "name": "Strike"}]):
+                idx = game_data._ensure_game_data_index(" CARDS ")
+                self.assertIn("STRIKE", idx)
+                self.assertEqual(game_data._lookup_game_data_item(idx, " strike ")["name"], "Strike")
+        finally:
+            game_data._reset_game_data_cache()
+
+    def test_client_api_error_non_ok_and_expired_deadline(self) -> None:
+        client = Sts2Client(base_url=BASE_URL)
+        # _build_api_error must not crash with AssertionError if payload has ok=True.
+        err = client._build_api_error(500, b'{"ok": true, "data": {}}')
+        self.assertEqual(err.code, "invalid_response")
+
+        # Expired deadline returns cleanly without opening a socket.
+        with patch("sts2_mcp.client.time.monotonic", return_value=100.0), \
+             patch("sts2_mcp.client.request.urlopen") as opened:
+            self.assertEqual(list(client.iter_events(deadline=99.0)), [])
+            opened.assert_not_called()
+
+        # Connect timeout still raises even if deadline expired during urlopen.
+        now = [10.0]
+        def slow_connect(*_args, **_kwargs):
+            now[0] = 20.0
+            raise TimeoutError("connect timed out")
+        with patch("sts2_mcp.client.time.monotonic", side_effect=lambda: now[0]), \
+             patch("sts2_mcp.client.request.urlopen", side_effect=slow_connect):
+            with self.assertRaises(Sts2ApiError) as raised:
+                client.wait_for_event(timeout=1.0)
+        self.assertEqual(raised.exception.details["kind"], "connect_timeout")
+
+    def test_play_tools_settled_state_exception_returns_unsettled_and_preserves_4xx_fields(self) -> None:
+        from sts2_mcp.play_tools import execute_plan_act
+
+        state = {
+            "screen": "COMBAT",
+            "turn": 1,
+            "available_actions": ["play_card", "end_turn"],
+            "combat": {
+                "player": {"hp": "50/80"},
+                "hand": [
+                    {"i": 0, "cid": 1, "line": "Strike", "playable": True, "targets": [0]},
+                    {"i": 1, "cid": 2, "line": "Defend", "playable": True, "targets": []},
+                ],
+                "enemies": [{"i": 0, "hp": "20/20", "alive": True, "hittable": True}],
+            },
+        }
+        client = MagicMock()
+        client.get_state.side_effect = [state, RuntimeError("bridge dropped")]
+        client.execute_action.return_value = {"action": "play_card", "status": "pending", "stable": False, "state": state}
+        res = execute_plan_act(client, "guided", "play_card", card_cid=1, target_index=0, then=[{"action": "end_turn"}])
+        self.assertEqual(res["plan"]["stop_reason"], "unsettled")
+        self.assertEqual(res["plan"]["executed"], 1)
+
+        # Follow-up 4xx rejection preserves retryable and details.
+        client2 = MagicMock()
+        client2.get_state.return_value = state
+        client2.execute_action.side_effect = [
+            {"action": "play_card", "status": "completed", "stable": True, "state": state},
+            Sts2ApiError(409, "invalid_target", "bad target", details={"slot": 1}, retryable=True),
+        ]
+        res2 = execute_plan_act(client2, "guided", "play_card", card_cid=1, target_index=0, then=[{"action": "play_card", "card_cid": 2}])
+        step_err = res2["plan"]["steps"][1]["error"]
+        self.assertTrue(step_err["retryable"])
+        self.assertEqual(step_err["details"], {"slot": 1})
+
+    def test_state_diet_slims_outcome_unknown_reconciliation_state(self) -> None:
+        from sts2_mcp.state_diet import SessionStateDedup
+
+        dedup = SessionStateDedup()
+        compact = {
+            "screen": "COMBAT",
+            "run_id": "r1",
+            "shop": None,
+            "run": {"deck": [{"card_id": "STRIKE", "count": 5}], "gold": 100},
+            "glossary": {"弱化": "伤害降低"},
+            "combat": {"hand": [], "enemies": []},
+        }
+        dedup.apply_to_state(compact, full_state=False)
+        envelope = {
+            "status": "outcome_unknown",
+            "error": {"code": "outcome_unknown", "message": "timeout"},
+            "reconciliation": {"state": compact},
+        }
+        slimmed = dedup.apply_to_act_result(envelope, raw_state=False)
+        recon_state = slimmed["reconciliation"]["state"]
+        self.assertNotIn("shop", recon_state)
+        self.assertTrue(recon_state["run"]["deck_unchanged"])
+        self.assertTrue(recon_state["glossary_unchanged"])
+
+    def test_discovery_skips_bad_status_line(self) -> None:
+        import json
+        import os
+        import tempfile
+        from pathlib import Path
+        from sts2_mcp import discovery
+
+        with tempfile.TemporaryDirectory() as tmp:
+            hint_path = Path(tmp) / "sts2-ai-agent-instance-9999.json"
+            hint_path.write_text(json.dumps({"process_id": os.getpid(), "api_port": 18080, "instance_role": "human"}), encoding="utf-8")
+            with patch.dict(os.environ, {}, clear=False), \
+                 patch.object(discovery.tempfile, "gettempdir", return_value=tmp), \
+                 patch.object(discovery, "_process_alive", return_value=True), \
+                 patch("sts2_mcp.discovery.request.urlopen", side_effect=http.client.BadStatusLine("HTTP/0.9")):
+                os.environ.pop("STS2_API_INSTANCE", None)
+                url = discovery.discover_base_url()
+        self.assertEqual(url, BASE_URL)
+
+    def test_knowledge_bounds_paths_normalizes_star_keys_and_anchors_headings(self) -> None:
+        import tempfile
+        import threading
+        from pathlib import Path
+        from sts2_mcp import knowledge
+
+        # Dense 6-layer DAG (3^6 = 729 paths) must stay bounded by max_paths.
+        nodes_by_coord = {}
+        for row in range(6):
+            for col in range(3):
+                children = [{"col": c, "row": row + 1} for c in range(3)] if row < 5 else []
+                nodes_by_coord[(col, row)] = {"col": col, "row": row, "node_type": "MONSTER", "children": children}
+        paths = knowledge._enumerate_paths(nodes_by_coord, (0, 0), max_depth=10, max_paths=5)
+        self.assertEqual(len(paths), 5)
+
+        # cultist*4 normalizes to cultist_x4 (groups/cultist_x4.md).
+        self.assertEqual(knowledge._normalize_combat_key("cultist*4"), "cultist_x4")
+
+        # _append_section_line ignores prose mentioning '## Observations' and handles heading at EOF without newline.
+        doc = "# Title\n\nNotes mention ## Observations inline.\n\n## Observations"
+        updated = knowledge._append_section_line(doc, "Observations", "entry-1")
+        self.assertIn("## Observations\n- entry-1\n", updated)
+        self.assertIn("Notes mention ## Observations inline.", updated)
+
+        # Concurrent threads append safely without losing entries.
+        with tempfile.TemporaryDirectory() as tmp:
+            kb = knowledge.Sts2KnowledgeBase(root_dir=Path(tmp))
+            errors: list[Exception] = []
+            def worker(idx: int) -> None:
+                try:
+                    kb.append_combat_note_by_key(combat_key="cultist*2", note=f"note-{idx}")
+                except Exception as exc:  # noqa: BLE001
+                    errors.append(exc)
+            threads = [threading.Thread(target=worker, args=(i,)) for i in range(8)]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join(timeout=10)
+            self.assertEqual(errors, [])
+            entry = kb.resolve_combat_entry_by_key("cultist*2", create_if_missing=False)
+            self.assertEqual(entry.path.name, "cultist_x2.md")
+            self.assertEqual(entry.path.parent.name, "groups")
+            for i in range(8):
+                self.assertIn(f"note-{i}", entry.content)
+
+    def test_server_passive_action_signature_and_timeout_clamp(self) -> None:
+        from sts2_mcp.server import _action_signature, _clamp_timeout
+
+        self.assertEqual(_action_signature(["discard_potion", "save_and_quit"]), "")
+        self.assertEqual(_action_signature(["save_and_quit", "end_turn"]), "end_turn")
+        self.assertEqual(_clamp_timeout(float("nan"), 10.0), 10.0)
+        self.assertEqual(_clamp_timeout(float("inf"), 10.0), 10.0)
+        self.assertEqual(_clamp_timeout(99999.0, 10.0), 120.0)
+        self.assertEqual(_clamp_timeout(-5.0, 10.0), 0.1)
+
+    def test_scene_guidance_escaped_pipes_and_lowercase_screen(self) -> None:
+        from sts2_mcp.scene_guidance import _read_reference, _strategy_path, _table_rows, repo_root, strategy_for_screen
+
+        rows = _table_rows(
+            "| Event | Option | Handler | Effect | Cost | Risk | Continuation |\n"
+            "| --- | --- | --- | --- | --- | --- | --- |\n"
+            "| E1 | OPT | OnOpt | Gain A \\| B | none | safe | end |\n"
+        )
+        self.assertEqual(rows, [["E1", "OPT", "OnOpt", "Gain A | B", "none", "safe", "end"]])
+        md = _read_reference(_strategy_path(repo_root()))
+        self.assertTrue(md)
+        self.assertEqual(strategy_for_screen(md, "combat"), strategy_for_screen(md, "COMBAT"))
+
 
 if __name__ == "__main__":
     unittest.main()

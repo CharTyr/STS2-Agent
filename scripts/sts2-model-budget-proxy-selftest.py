@@ -361,12 +361,35 @@ def test_http_limit(dir_path: Path) -> str:
     return "ok"
 
 
+def test_bool_rejected_as_int(dir_path: Path) -> str:
+    if PROXY.parse_usage({"usage": {"total_tokens": True}}) is not None:
+        raise Fail("bool total_tokens must be ignored")
+    if PROXY.parse_usage({"usage": {"prompt_tokens": True, "completion_tokens": False}}) is not None:
+        raise Fail("bool prompt/completion must be ignored")
+    if PROXY.parse_usage({"usage": {"prompt_tokens": True, "completion_tokens": 5}}) != 5:
+        raise Fail("only non-bool completion_tokens should count")
+    path = fresh_ledger(dir_path, "bool_ledger.json")
+    write_json(path, {"requests": True, "tokens_known": 0, "unknown_usage_requests": 0, "entries": []})
+    try:
+        PROXY.Budget(path, 10, 100)
+        raise Fail("bool requests in ledger must fail closed")
+    except PROXY.LedgerError:
+        pass
+    try:
+        PROXY.Budget(fresh_ledger(dir_path, "bool_cap.json"), True, 100)
+        raise Fail("bool max_requests must fail closed")
+    except PROXY.LedgerError:
+        pass
+    return "ok"
+
+
 def main() -> int:
     TEST_DIR.mkdir(parents=True, exist_ok=True)
     real_ledger = ROOT / "build" / "validation-2026-09-08" / "budget-ledger.json"
     real_before = real_ledger.read_bytes() if real_ledger.exists() else None
     tests = [
         ("corrupt_fail_closed", test_corrupt_fail_closed),
+        ("bool_rejected_as_int", test_bool_rejected_as_int),
         ("restart_preserves", test_restart_preserves),
         ("persisted_stop", test_persisted_stop),
         ("limit_no_deadlock", test_limit_no_deadlock),

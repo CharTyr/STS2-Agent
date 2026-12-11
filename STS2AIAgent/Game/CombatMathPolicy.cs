@@ -32,7 +32,8 @@ internal sealed record CombatMathInput(
     int AvailableArrows = 0,
     int EndOfTurnOrbBlock = 0,
     int EndOfTurnOrbDamage = 0,
-    bool CanPayExcessEnergyWithStars = false);
+    bool CanPayExcessEnergyWithStars = false,
+    int EndOfTurnBlockableSelfDamage = 0);
 
 internal sealed record EnemyThreat(int Index, int Incoming, int Hits);
 
@@ -127,7 +128,8 @@ internal static class CombatMathPolicy
         var block = Math.Max(0, input.PlayerBlock);
         var orbBlock = Math.Max(0, input.EndOfTurnOrbBlock);
         var orbDamage = Math.Max(0, input.EndOfTurnOrbDamage);
-        var blockable = incoming - unblockable;
+        var blockableSelfDamage = Math.Max(0, input.EndOfTurnBlockableSelfDamage);
+        var blockable = incoming - unblockable + blockableSelfDamage;
         var blockNeeded = Math.Max(0, blockable - (block + orbBlock));
         var unblocked = blockNeeded + unblockable;
         var selfDamage = Math.Max(0, input.EndOfTurnSelfDamage);
@@ -141,7 +143,7 @@ internal static class CombatMathPolicy
             hpAfter,
             hpAfter <= 0,
             perEnemy,
-            selfDamage,
+            selfDamage + blockableSelfDamage,
             orbBlock,
             orbDamage);
     }

@@ -192,7 +192,7 @@ internal sealed partial class AgentOverlayHost
             parent.MoveChild(replacement, index);
         }
 
-        if (_maxOutputTokensEdit != null && !_settingsDirty)
+        if (_maxOutputTokensEdit != null)
         {
             var wasRebuilding = _rebuildingSettings;
             _rebuildingSettings = true;

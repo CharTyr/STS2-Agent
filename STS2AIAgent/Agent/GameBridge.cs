@@ -256,61 +256,80 @@ internal sealed class GameBridge : IGameBridge
         while (DateTime.UtcNow < deadline)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var probeBudget = ActionableProbeBudget;
             var remaining = deadline - DateTime.UtcNow;
-            if (remaining < probeBudget)
+            if (remaining <= TimeSpan.Zero)
             {
-                probeBudget = remaining;
+                break;
             }
 
-            var outcome = await GameThread.InvokeAsync<(bool, string?)>(() =>
+            var clampedToDeadline = remaining < ActionableProbeBudget;
+            var probeBudget = clampedToDeadline ? remaining : ActionableProbeBudget;
+
+            (bool Actionable, string? StateJson) outcome;
+            try
             {
-                var probe = GameStateService.ProbeActionable();
-                var readiness = probe.Readiness;
-                var selecting = readiness?.modal_open == true
-                    || readiness?.hand_in_card_selection == true
-                    || readiness?.hand_in_card_play == true;
-                var runningType = readiness?.running_action_type;
-                if (probe.Screen == "COMBAT"
-                    && readiness?.reason == "game_action_running"
-                    && !selecting
-                    && !string.IsNullOrEmpty(runningType))
+                outcome = await GameThread.InvokeAsync<(bool, string?)>(() =>
                 {
-                    if (!string.Equals(runningType, stuckActionType, StringComparison.Ordinal))
+                    var probe = GameStateService.ProbeActionable();
+                    var readiness = probe.Readiness;
+                    var selecting = readiness?.modal_open == true
+                        || readiness?.hand_in_card_selection == true
+                        || readiness?.hand_in_card_play == true;
+                    var runningType = readiness?.running_action_type;
+                    if (probe.Screen == "COMBAT"
+                        && readiness?.reason == "game_action_running"
+                        && !selecting
+                        && !string.IsNullOrEmpty(runningType))
                     {
-                        stuckActionType = runningType;
-                        stuckSince = DateTime.UtcNow;
+                        if (!string.Equals(runningType, stuckActionType, StringComparison.Ordinal))
+                        {
+                            stuckActionType = runningType;
+                            stuckSince = DateTime.UtcNow;
+                        }
+                        else if (DateTime.UtcNow - stuckSince >= TimeSpan.FromSeconds(12))
+                        {
+                            GameActionService.TryCancelRunningPlayerAction();
+                            stuckSince = DateTime.UtcNow;
+                        }
                     }
-                    else if (DateTime.UtcNow - stuckSince >= TimeSpan.FromSeconds(12))
+                    else
                     {
-                        GameActionService.TryCancelRunningPlayerAction();
-                        stuckSince = DateTime.UtcNow;
+                        stuckActionType = null;
                     }
-                }
-                else
-                {
-                    stuckActionType = null;
-                }
 
-                var ready = !(probe.Screen == "COMBAT" && readiness?.can_use_combat_actions != true)
-                    && probe.AvailableActions.Any(name => !PassiveActions.Contains(name));
-                if (!ready || !withState)
-                {
-                    return (ready, null);
-                }
+                    var ready = !(probe.Screen == "COMBAT" && readiness?.can_use_combat_actions != true)
+                        && probe.AvailableActions.Any(name => !PassiveActions.Contains(name));
+                    if (!ready || !withState)
+                    {
+                        return (ready, null);
+                    }
 
-                // Same game-thread unit as the probe, so the state the decision reads is the frame
-                // that was judged actionable -- not one a frame later.
-                StateBuildTiming.Instance.CountActionableBuild();
-                return (true, SerializeCompactState());
-            }, probeBudget, cancellationToken);
+                    // Same game-thread unit as the probe, so the state the decision reads is the frame
+                    // that was judged actionable -- not one a frame later.
+                    StateBuildTiming.Instance.CountActionableBuild();
+                    return (true, SerializeCompactState());
+                }, probeBudget, cancellationToken);
+            }
+            catch (TimeoutException) when (clampedToDeadline && !cancellationToken.IsCancellationRequested)
+            {
+                break;
+            }
 
             if (outcome.Item1)
             {
                 return outcome;
             }
 
-            await GameThread.WaitForNextFrameAsync();
+            var waitRemaining = deadline - DateTime.UtcNow;
+            if (waitRemaining <= TimeSpan.Zero)
+            {
+                break;
+            }
+
+            var stepDelay = waitRemaining < TimeSpan.FromMilliseconds(16)
+                ? waitRemaining
+                : TimeSpan.FromMilliseconds(16);
+            await Task.Delay(stepDelay, cancellationToken);
         }
 
         return (false, null);
@@ -413,6 +432,11 @@ internal sealed class GameBridge : IGameBridge
                 error = new
                 {
                     type = "unknown_collection",
+                    code = "collection_not_found",
+                    status_code = 404,
+                    retryable = false,
+                    collection = (collection ?? string.Empty).Trim(),
+                    message = $"Unknown game data collection '{(collection ?? string.Empty).Trim()}'.",
                     available_collections = GameDataFilter.KnownCollections
                 }
             }, JsonOptions);
@@ -426,7 +450,11 @@ internal sealed class GameBridge : IGameBridge
                 error = new
                 {
                     type = "game_data_unavailable",
-                    message = ex.Message
+                    code = "game_data_unavailable",
+                    status_code = 500,
+                    retryable = false,
+                    collection = (collection ?? string.Empty).Trim(),
+                    message = DiagnosticExport.Redact(ex.Message)
                 }
             }, JsonOptions);
             return false;

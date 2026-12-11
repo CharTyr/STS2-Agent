@@ -134,6 +134,7 @@ internal sealed partial class AgentRuntime
         }
 
         var playRoleVerified = false;
+        AgentSettings? snapshotToSave = null;
         lock (_gate)
         {
             var current = _settings;
@@ -175,19 +176,25 @@ internal sealed partial class AgentRuntime
                     ModelRoleProbe.Upsert(current, ModelRoleProbe.FromException(role, roleModel, failure));
                 }
             }
+
+            snapshotToSave = SettingsClone.Clone(current);
         }
 
         if (playRoleVerified)
         {
             ClearModelTestFailure();
             MarkFirstRunGuideSeen();
+            lock (_gate)
+            {
+                snapshotToSave = SettingsClone.Clone(_settings);
+            }
         }
 
         try
         {
-            // The record was already written into the live settings under the gate; this persists
-            // the same object. Done outside the gate: SaveSettings takes it and does file IO.
-            SaveSettings(Settings);
+            // Persist a cloned snapshot rather than the live shared object: SaveSettings runs
+            // EnsureValidShape() and serializes lists outside _gate.
+            SaveSettings(snapshotToSave!);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -270,7 +277,9 @@ internal sealed partial class AgentRuntime
     /// </summary>
     private void RecordActChannelUnreliable(ResolvedModel resolved, ActChannel channel)
     {
+        var expectedFingerprint = ModelRoleProbe.Fingerprint(resolved);
         var changed = false;
+        AgentSettings? snapshot = null;
         lock (_gate)
         {
             var current = _settings;
@@ -282,12 +291,21 @@ internal sealed partial class AgentRuntime
             }
 
             var route = new ResolvedModel(endpoint, model);
+            if (!string.Equals(ModelRoleProbe.Fingerprint(route), expectedFingerprint, StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
             changed = channel == ActChannel.StreamedTools
                 ? ProviderCapability.MarkStreamToolArgsUnsupported(current, route)
                 : ProviderCapability.MarkToolArgsUnsupported(current, route);
+            if (changed)
+            {
+                snapshot = SettingsClone.Clone(current);
+            }
         }
 
-        if (!changed)
+        if (!changed || snapshot == null)
         {
             return;
         }
@@ -299,9 +317,9 @@ internal sealed partial class AgentRuntime
 
         try
         {
-            // Written straight through instead of SaveSettings: this learning happens mid-turn and
-            // must not cancel the strategy refresh or replace the settings object under the turn.
-            _store.Save(Settings);
+            // Written straight through using an isolated snapshot instead of SaveSettings: this learning
+            // happens mid-turn and must not cancel the strategy refresh or mutate live collections off-lock.
+            _store.Save(snapshot);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
