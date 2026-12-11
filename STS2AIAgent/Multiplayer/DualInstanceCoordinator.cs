@@ -179,6 +179,15 @@ internal static class DualInstanceCoordinator
 
                 if (next != null)
                 {
+                    // Re-check pause suppression immediately before dispatching a bootstrap action so
+                    // pausing right after the snapshot cannot still consume an in-run choice.
+                    if (!yieldAtRunChoice && stopAtRunChoice?.Invoke() == true
+                        && CoopLaunchPolicy.CompanionHasJoinedRun(snapshot.Screen, snapshot.Actions, externalCompanion: true))
+                    {
+                        Log.Info($"{LogPrefix} Companion reached {snapshot.Screen}; paused before run choice");
+                        return true;
+                    }
+
                     try
                     {
                         var option = CoopLaunchPolicy.NeedsOptionIndex(next) ? 0 : (int?)null;

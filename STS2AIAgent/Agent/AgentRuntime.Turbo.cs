@@ -15,6 +15,7 @@ namespace STS2AIAgent.Agent;
 internal sealed partial class AgentRuntime
 {
     private static readonly TimeSpan TurboGameThreadBudget = TimeSpan.FromSeconds(5);
+    private long _turboEpoch;
 
     /// <summary>Apply the configured speed at the start of an auto-play loop. Never throws.</summary>
     private async Task EngageTurboAsync(CancellationToken token)
@@ -29,6 +30,7 @@ internal sealed partial class AgentRuntime
                 persisted = _settings.TurboRestoreFastMode;
             }
 
+            Interlocked.Increment(ref _turboEpoch);
             var original = await GameThread.InvokeAsync(() => TurboController.Engage(mode, persisted), TurboGameThreadBudget, token);
             if (original != null)
             {
@@ -54,8 +56,9 @@ internal sealed partial class AgentRuntime
     {
         try
         {
+            var expectedEpoch = Interlocked.Read(ref _turboEpoch);
             var cleared = await GameThread.InvokeAsync(
-                () => TurboController.Release(),
+                () => Volatile.Read(ref _turboEpoch) == expectedEpoch && TurboController.Release(),
                 TurboGameThreadBudget,
                 CancellationToken.None,
                 abandonOnTimeout: false);

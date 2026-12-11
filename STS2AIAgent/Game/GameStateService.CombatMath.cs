@@ -489,13 +489,8 @@ internal static partial class GameStateService
 
     private static int ReadPreviewBlock(CombatHandCardPayload card)
     {
-        var calculated = card.dynamic_values.FirstOrDefault(entry => entry.name == "CalculatedBlock");
-        if (calculated != null)
-        {
-            return Math.Max(0, calculated.current_value);
-        }
-
-        var block = card.dynamic_values.FirstOrDefault(entry => entry.name == "Block");
+        var block = card.dynamic_values.FirstOrDefault(entry => entry.name == "CalculatedBlock")
+            ?? card.dynamic_values.FirstOrDefault(entry => entry.name == "Block");
         if (block == null)
         {
             return 0;

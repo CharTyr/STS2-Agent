@@ -375,15 +375,18 @@ internal sealed partial class AgentRuntime
     public void SaveSettings(AgentSettings settings)
     {
         settings.EnsureValidShape();
-        _store.Save(settings);
-        CancelStrategyRefresh();
-        lock (_gate)
+        lock (_settingsSaveGate)
         {
-            _settings = settings;
-            _budgetGuard.UpdateLimits(settings.MaxSessionTokens, settings.MaxSessionRequests);
-            if (!settings.ShowThinkingInChat) _liveThought.Reset();
+            _store.Save(settings);
+            lock (_gate)
+            {
+                _settings = settings;
+                _budgetGuard.UpdateLimits(settings.MaxSessionTokens, settings.MaxSessionRequests);
+                if (!settings.ShowThinkingInChat) _liveThought.Reset();
+            }
         }
 
+        CancelStrategyRefresh();
         ApplyMcpFromSettings();
         RaiseChanged();
     }

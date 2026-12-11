@@ -823,7 +823,7 @@ internal sealed class OpenAiCompatibleClient : ILlmClient, IStreamingToolProbe, 
     internal static int? ReadErrorStatusCode(JsonElement error)
     {
         if (error.ValueKind != JsonValueKind.Object) return null;
-        foreach (var key in new[] { "code", "status", "status_code" })
+        foreach (var key in new[] { "status", "status_code", "code" })
             if (error.TryGetProperty(key, out var el) && el.ValueKind == JsonValueKind.Number
                 && el.TryGetInt32(out var code) && code is >= 400 and <= 599)
                 return code;
