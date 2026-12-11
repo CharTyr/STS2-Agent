@@ -229,7 +229,8 @@ internal static class CoopLaunchPolicy
         string screen,
         IReadOnlyList<string> availableActions,
         bool hasLobby,
-        bool autoSelectCharacter = true)
+        bool autoSelectCharacter = true,
+        bool externalCompanion = false)
     {
         var actions = availableActions ?? Array.Empty<string>();
         if (string.Equals(screen, "MODAL", StringComparison.OrdinalIgnoreCase))
@@ -254,6 +255,14 @@ internal static class CoopLaunchPolicy
             if (Contains(actions, "embark")) return "embark";
             if (Contains(actions, "ready_multiplayer_lobby")) return "ready_multiplayer_lobby";
             if (Contains(actions, "select_character")) return "select_character";
+            return null;
+        }
+
+        // External-agent companions only need bootstrap to reach the run; once an in-run choice
+        // screen appears (Neow/events on a new run, or a saved event/reward/card pick on continue),
+        // bootstrap must not pick index 0 on the external controller's behalf.
+        if (externalCompanion && IsRunChoiceScreen(screen))
+        {
             return null;
         }
 
@@ -330,14 +339,35 @@ internal static class CoopLaunchPolicy
             or "choose_reward_card";
     }
 
-    public static bool CompanionHasJoinedRun(string screen, IReadOnlyList<string> availableActions)
+    public static bool CompanionHasJoinedRun(
+        string screen,
+        IReadOnlyList<string> availableActions,
+        bool externalCompanion = false)
     {
         _ = availableActions;
+        if (externalCompanion && IsRunChoiceScreen(screen))
+        {
+            return true;
+        }
+
         // Personal setup screens (Neow, bundles, cards) still need bootstrap
-        // clicks. Auto-play starts on shared climb screens so both players
-        // reach the map together instead of stalling on EVENT.
-        return screen is "MAP" or "COMBAT" or "MAP_WAIT" or "REST" or "SHOP"
+        // clicks during built-in auto-play so both players reach the map
+        // together instead of stalling on EVENT. External-agent companions hand
+        // off immediately on any in-run choice screen above.
+        return screen is "MAP" or "COMBAT" or "MAP_WAIT" or "REST" or "SHOP" or "FAKE_MERCHANT"
             or "TREASURE" or "CHEST" or "GAME_OVER" or "CRYSTAL_SPHERE";
+    }
+
+    private static bool IsRunChoiceScreen(string screen)
+    {
+        return string.Equals(screen, "EVENT", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(screen, "REWARD", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(screen, "CARD_REWARD", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(screen, "BUNDLE_SELECTION", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(screen, "BUNDLES", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(screen, "CARD_SELECTION", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(screen, "CAPSTONE_SELECTION", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(screen, "CAPSTONE", StringComparison.OrdinalIgnoreCase);
     }
 
     private static bool Contains(IReadOnlyList<string> actions, string name)

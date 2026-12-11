@@ -131,7 +131,9 @@ internal static class DualInstanceCoordinator
         return (true, Loc.T("{0}。已按存档开好本地房，等队友窗口连回来后两边各点一次出发；{1}", launch.Message, howItPlays));
     }
 
-    public static async Task<bool> RunCompanionBootstrapAsync(CancellationToken cancellationToken)
+    public static async Task<bool> RunCompanionBootstrapAsync(
+        CancellationToken cancellationToken,
+        bool externalCompanion = false)
     {
         if (!InstanceRole.IsCompanion)
         {
@@ -158,7 +160,8 @@ internal static class DualInstanceCoordinator
                     snapshot.Screen,
                     snapshot.Actions,
                     snapshot.HasLobby,
-                    autoSelectCharacter);
+                    autoSelectCharacter,
+                    externalCompanion);
                 if (CoopLaunchPolicy.WaitsForHumanChoice(snapshot.Screen, snapshot.Actions, snapshot.HasLobby, autoSelectCharacter))
                 {
                     // The five-minute budget covers machine steps only. While a person is choosing
@@ -188,9 +191,11 @@ internal static class DualInstanceCoordinator
                     continue;
                 }
 
-                if (CoopLaunchPolicy.CompanionHasJoinedRun(snapshot.Screen, snapshot.Actions))
+                if (CoopLaunchPolicy.CompanionHasJoinedRun(snapshot.Screen, snapshot.Actions, externalCompanion))
                 {
-                    Log.Info($"{LogPrefix} Companion reached {snapshot.Screen}; auto-play can start");
+                    Log.Info(externalCompanion
+                        ? $"{LogPrefix} Companion reached {snapshot.Screen}; ready for external control"
+                        : $"{LogPrefix} Companion reached {snapshot.Screen}; auto-play can start");
                     return true;
                 }
 

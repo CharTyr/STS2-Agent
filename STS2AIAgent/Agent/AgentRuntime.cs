@@ -812,7 +812,7 @@ internal sealed partial class AgentRuntime
 
     private async Task CompanionEntryAsync(CancellationToken cancellationToken)
     {
-        var joined = await DualInstanceCoordinator.RunCompanionBootstrapAsync(cancellationToken);
+        var joined = await DualInstanceCoordinator.RunCompanionBootstrapAsync(cancellationToken, _externalCompanion);
         if (!joined)
         {
             SetStatus(Loc.T("同伴实例加入大厅失败"));
