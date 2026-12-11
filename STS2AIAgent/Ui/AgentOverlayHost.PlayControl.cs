@@ -93,10 +93,10 @@ internal sealed partial class AgentOverlayHost
     private async Task SaveSettingsAndSyncJevAsync()
     {
         await _companionSettingsGate.WaitAsync();
-        _companionSettingsSyncing = true;
-        try { await GameThread.InvokeAsync(RefreshDynamic); } catch (InvalidOperationException) { }
         try
         {
+            _companionSettingsSyncing = true;
+            try { await GameThread.InvokeAsync(RefreshDynamic); } catch (InvalidOperationException) { }
             await SyncCompanionJevSettingsAsync();
         }
         finally

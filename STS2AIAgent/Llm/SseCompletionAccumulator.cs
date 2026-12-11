@@ -216,7 +216,8 @@ internal sealed class SseCompletionAccumulator
             }
 
             var index = 0;
-            if (call.TryGetProperty("index", out var indexElement))
+            if (call.TryGetProperty("index", out var indexElement)
+                && indexElement.ValueKind is not JsonValueKind.Null and not JsonValueKind.Undefined)
             {
                 if (indexElement.ValueKind != JsonValueKind.Number || !indexElement.TryGetInt32(out var parsedIndex) || parsedIndex < 0)
                 {

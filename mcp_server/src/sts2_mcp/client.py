@@ -8,7 +8,7 @@ import socket
 import time
 from dataclasses import dataclass
 from typing import Any, Callable, Iterable, Iterator, TypeVar
-from urllib import error, parse, request
+from urllib import error, parse as url_parse, request
 
 from .client_actions import Sts2ActionMethods
 from .discovery import discover_base_url
@@ -190,7 +190,7 @@ class Sts2Client(Sts2ActionMethods):
             ) from exc
 
     def get_game_data_collection(self, collection: str) -> Any:
-        return self._request("GET", f"/data/{parse.quote(collection, safe='')}", expect_object_data=False)
+        return self._request("GET", f"/data/{url_parse.quote(collection, safe='')}", expect_object_data=False)
 
     def iter_events(
         self,

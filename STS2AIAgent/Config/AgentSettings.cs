@@ -263,6 +263,7 @@ internal sealed partial class AgentSettings
 
         foreach (var endpoint in Endpoints)
         {
+            endpoint.ApiKey ??= string.Empty;
             endpoint.ThinkingProtocol = endpoint.ThinkingProtocol?.Trim().ToLowerInvariant() ?? "auto";
             if (endpoint.ThinkingProtocol is not ("auto" or "deepseek" or "reasoning_effort" or "prompt"))
                 endpoint.ThinkingProtocol = "auto";
@@ -274,6 +275,7 @@ internal sealed partial class AgentSettings
 
         foreach (var model in Models)
         {
+            model.Model ??= string.Empty;
             if (string.IsNullOrWhiteSpace(model.Id))
             {
                 model.Id = Guid.NewGuid().ToString("N")[..8];

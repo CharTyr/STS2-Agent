@@ -454,10 +454,10 @@ def create_server(client: Sts2Client | None = None, tool_profile: str | None = N
         ],
     ) -> dict[str, Any] | None:
         """Look up one entity by id when a decision-critical mechanic is missing from known facts."""
-        if not item_id:
-            return None
-
         try:
+            _validate_collection_name(collection)
+            if not item_id or not item_id.strip():
+                return None
             index = _ensure_game_data_index(collection)
             return _lookup_game_data_item(index=index, item_id=item_id)
         except (KeyError, RuntimeError, TypeError) as exc:

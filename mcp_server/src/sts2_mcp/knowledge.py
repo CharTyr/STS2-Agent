@@ -3,13 +3,13 @@ from __future__ import annotations
 import logging
 import os
 import re
-import tempfile
-import threading
 from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+from sts2_mcp.file_locks import locked_root as _locked_root, write_text_atomic as _write_text_atomic
 
 
 def _repo_root(start: Path | None = None) -> Path | None:
@@ -191,21 +191,6 @@ def _normalize_combat_key(combat_key: str) -> str:
         parts.append(f"{norm_id}_x{count}" if has_count else norm_id)
 
     return "+".join(parts) or "unknown_enemy"
-
-
-def _write_text_atomic(path: Path, text: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent))
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            handle.write(text)
-        os.replace(tmp_name, path)
-    except Exception:
-        try:
-            os.unlink(tmp_name)
-        except OSError:
-            pass
-        raise
 
 
 def _section_heading(category: str, section: str) -> str:
@@ -390,7 +375,9 @@ class Sts2KnowledgeBase:
     def __init__(self, root_dir: str | Path | None = None) -> None:
         self._root_dir = Path(root_dir) if root_dir is not None else _default_knowledge_root()
         self._root_dir = self._root_dir.expanduser().resolve()
-        self._lock = threading.RLock()
+
+    def _lock(self) -> Any:
+        return _locked_root(self._root_dir)
 
     @property
     def root_dir(self) -> Path:
@@ -469,18 +456,21 @@ class Sts2KnowledgeBase:
             ),
         }
 
+    def _append_entry_line(self, resolve_entry: Any, heading: str, line: str) -> dict[str, Any]:
+        with self._lock():
+            entry = resolve_entry(True)
+            _write_text_atomic(entry.path, _append_section_line(entry.content, heading, line))
+            return resolve_entry(False).to_payload()
+
     def append_combat_note(self, state: dict[str, Any], note: str, section: str = "observations") -> dict[str, Any]:
         note = note.strip()
         if not note:
             raise ValueError("note must not be empty.")
-
-        heading = _section_heading("combat", section)
-        line = self._format_note_line(state, note)
-        with self._lock:
-            entry = self.resolve_combat_entry(state, create_if_missing=True)
-            updated = _append_section_line(entry.content, heading, line)
-            _write_text_atomic(entry.path, updated)
-            return self.resolve_combat_entry(state, create_if_missing=False).to_payload()
+        return self._append_entry_line(
+            lambda create: self.resolve_combat_entry(state, create_if_missing=create),
+            _section_heading("combat", section),
+            self._format_note_line(state, note),
+        )
 
     def append_combat_note_by_key(
         self,
@@ -491,14 +481,11 @@ class Sts2KnowledgeBase:
         note = note.strip()
         if not note:
             raise ValueError("note must not be empty.")
-
-        heading = _section_heading("combat", section)
-        line = f"{_utc_timestamp()} | {note}"
-        with self._lock:
-            entry = self.resolve_combat_entry_by_key(combat_key, create_if_missing=True)
-            updated = _append_section_line(entry.content, heading, line)
-            _write_text_atomic(entry.path, updated)
-            return self.resolve_combat_entry_by_key(combat_key, create_if_missing=False).to_payload()
+        return self._append_entry_line(
+            lambda create: self.resolve_combat_entry_by_key(combat_key, create_if_missing=create),
+            _section_heading("combat", section),
+            f"{_utc_timestamp()} | {note}",
+        )
 
     def append_event_note(
         self,
@@ -510,15 +497,12 @@ class Sts2KnowledgeBase:
         note = note.strip()
         if not note:
             raise ValueError("note must not be empty.")
-
-        heading = _section_heading("event", section)
         prefix = f"option_index={option_index} | " if option_index is not None else ""
-        line = self._format_note_line(state, prefix + note)
-        with self._lock:
-            entry = self.resolve_event_entry(state, create_if_missing=True)
-            updated = _append_section_line(entry.content, heading, line)
-            _write_text_atomic(entry.path, updated)
-            return self.resolve_event_entry(state, create_if_missing=False).to_payload()
+        return self._append_entry_line(
+            lambda create: self.resolve_event_entry(state, create_if_missing=create),
+            _section_heading("event", section),
+            self._format_note_line(state, prefix + note),
+        )
 
     def append_event_note_by_id(
         self,
@@ -530,14 +514,11 @@ class Sts2KnowledgeBase:
         note = note.strip()
         if not note:
             raise ValueError("note must not be empty.")
-
-        heading = _section_heading("event", section)
-        line = f"{_utc_timestamp()} | {(prefix + ' | ') if prefix else ''}{note}"
-        with self._lock:
-            entry = self.resolve_event_entry_by_id(event_id, create_if_missing=True)
-            updated = _append_section_line(entry.content, heading, line)
-            _write_text_atomic(entry.path, updated)
-            return self.resolve_event_entry_by_id(event_id, create_if_missing=False).to_payload()
+        return self._append_entry_line(
+            lambda create: self.resolve_event_entry_by_id(event_id, create_if_missing=create),
+            _section_heading("event", section),
+            f"{_utc_timestamp()} | {(prefix + ' | ') if prefix else ''}{note}",
+        )
 
     def resolve_combat_entry(self, state: dict[str, Any], create_if_missing: bool) -> KnowledgeEntry:
         combat = _combat_payload(state)
@@ -566,7 +547,9 @@ class Sts2KnowledgeBase:
         normalized_key = _normalize_combat_key(combat_key)
         path = self._root_dir / "combat" / "global" / _combat_group_kind_from_key(normalized_key) / f"{normalized_key}.md"
         resolved_enemy_ids = enemy_ids or _enemy_ids_from_combat_key(normalized_key)
-        with self._lock:
+        if not create_if_missing and not path.exists():
+            return KnowledgeEntry("combat", normalized_key, path, self._root_dir, False, "")
+        with self._lock():
             if create_if_missing and not path.exists():
                 _write_text_atomic(path, _combat_template(normalized_key, sorted(resolved_enemy_ids)))
 
@@ -592,7 +575,9 @@ class Sts2KnowledgeBase:
             raise ValueError("event_id must not be empty.")
 
         path = self._root_dir / "events" / "global" / f"{normalized_event_id}.md"
-        with self._lock:
+        if not create_if_missing and not path.exists():
+            return KnowledgeEntry("event", normalized_event_id, path, self._root_dir, False, "")
+        with self._lock():
             if create_if_missing and not path.exists():
                 _write_text_atomic(path, _event_template(normalized_event_id, title))
 

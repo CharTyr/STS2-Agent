@@ -1,4 +1,5 @@
 using STS2AIAgent.Config;
+using STS2AIAgent.Game;
 using STS2AIAgent.Localization;
 using STS2AIAgent.Multiplayer;
 using STS2AIAgent.Server;
@@ -150,13 +151,29 @@ internal sealed partial class AgentRuntime
         await _turnGate.WaitAsync(cancellationToken);
         try
         {
+            try
+            {
+                var liveScope = await GameThread.InvokeAsync(() =>
+                {
+                    var state = GameStateService.BuildStatePayload();
+                    var activeCombat = (state.in_combat || string.Equals(state.screen, "COMBAT", StringComparison.OrdinalIgnoreCase))
+                        && !string.Equals(state.screen, RunSummary.GameOverScreen, StringComparison.OrdinalIgnoreCase);
+                    return activeCombat ? $"{state.run_id ?? ""}|{state.run?.floor ?? -1}|{state.turn ?? -1}" : null;
+                }, TimeSpan.FromSeconds(5), cancellationToken);
+                _teamConversation.ObserveCombatScope(liveScope);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // Best-effort refresh: keep prior scope if the game thread is unavailable.
+            }
+
             var previous = _teamConversation.Snapshot();
             _teamConversation.Add("user", text, intent);
             var result = await _loop.ChatAsync(text, previous, new ChatOptions
             {
                 TeammateConversation = true,
                 AttachState = true
-            }, cancellationToken);
+            }, cancellationToken, checkState: ObserveSessionState);
             AccountTurn(result, recordBudget: true);
             if (result.Error != null)
             {

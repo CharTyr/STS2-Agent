@@ -48,8 +48,11 @@ internal static class CoopRouteTests
         Assert.True(CoopLaunchPolicy.GetError(false, false, "MAIN_MENU", settings) == null);
 
         Assert.True(CoopLaunchPolicy.IsExternalCompanion(isCompanion: true, "0"));
+        Assert.True(CoopLaunchPolicy.IsExternalCompanion(isCompanion: true, "false"));
+        Assert.True(CoopLaunchPolicy.IsExternalCompanion(isCompanion: true, "no"));
         Assert.False(CoopLaunchPolicy.IsExternalCompanion(isCompanion: false, "0"));
         Assert.False(CoopLaunchPolicy.IsExternalCompanion(isCompanion: true, "1"));
+        Assert.False(CoopLaunchPolicy.IsExternalCompanion(isCompanion: true, "true"));
         Assert.False(CoopLaunchPolicy.IsExternalCompanion(isCompanion: true, null));
         var connection = new CompanionConnection(18081, 444, "test-token");
         Assert.Equal("http://127.0.0.1:18081/mcp", connection.McpUrl);
@@ -72,6 +75,7 @@ internal static class CoopRouteTests
         Assert.Contains("bool companionAutoPlay = true", coordinator);
 
         var actions = AgentSourceFixture.ReadActionService();
+        Assert.Contains("settings.CompanionControlMode, \"external\"", actions);
         Assert.Contains("FirstRunSetup.Evaluate(settings).ReadyToInvite", actions);
         Assert.Contains("requireVerifiedPlayModel: companionAutoPlay", actions);
         Assert.Contains("LaunchDualInstanceAsync(settings, companionAutoPlay, CancellationToken.None)", actions);

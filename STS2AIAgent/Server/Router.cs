@@ -17,7 +17,7 @@ internal static class Router
 {
     private const string ServiceName = "sts2-ai-agent";
     private const string ProtocolVersion = "2026-03-11-v1";
-    internal const string ModVersion = "0.20.0";
+    internal const string ModVersion = "0.20.1";
     private const string LogPrefix = "[STS2AIAgent.Router]";
 
     private static long _requestCounter;
@@ -323,7 +323,7 @@ internal static class Router
                 var rawState = await GameThread.InvokeAsync(() =>
                 {
                     var state = GameStateService.BuildStatePayload();
-                    runtime.ObserveSessionStateSnapshot(state.run_id, state.screen, state.session.phase);
+                    runtime.ObserveSessionStateSnapshot(state.run_id, state.screen, state.session.phase, state.in_combat);
                     return JsonSerializer.Serialize(state);
                 }, cancellationToken);
                 var current = runtime.CurrentStrategy;
@@ -438,7 +438,7 @@ internal static class Router
                 {
                     var current = GameStateService.BuildStatePayload();
                     // Confirm on the game thread, before another request can observe a newer run.
-                    AgentRuntime.Instance.ObserveSessionStateSnapshot(current.run_id, current.screen, current.session.phase);
+                    AgentRuntime.Instance.ObserveSessionStateSnapshot(current.run_id, current.screen, current.session.phase, current.in_combat);
                     return current;
                 });
                 await WriteJsonAsync(response, 200, new
@@ -551,7 +551,7 @@ internal static class Router
                 var (actionRunId, actionResponse) = await GameThread.InvokeAsync(async () =>
                 {
                     var before = GameStateService.BuildStatePayload();
-                    AgentRuntime.Instance.ObserveSessionStateSnapshot(before.run_id, before.screen, before.session.phase);
+                    AgentRuntime.Instance.ObserveSessionStateSnapshot(before.run_id, before.screen, before.session.phase, before.in_combat);
                     var result = await GameActionService.ExecuteAsync(actionRequest);
                     return (before.run_id, result);
                 });

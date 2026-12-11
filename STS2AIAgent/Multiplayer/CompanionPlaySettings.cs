@@ -62,6 +62,7 @@ internal sealed class CompanionPlaySettings
                 && (e.ApiKey == null || e.ApiKey.Length <= 4096))
             .Take(16)
             .ToList();
+        foreach (var e in endpoints) e.ApiKey ??= string.Empty;
         var endpointIds = new HashSet<string>(endpoints.Select(e => e.Id), StringComparer.OrdinalIgnoreCase);
         var models = copy.Models
             .Where(m => m != null
@@ -70,6 +71,7 @@ internal sealed class CompanionPlaySettings
                 && endpointIds.Contains(m.EndpointId))
             .Take(32)
             .ToList();
+        foreach (var m in models) m.Model ??= string.Empty;
         return new CompanionPlaySettings
         {
             Endpoints = endpoints, Models = models, ConversationModelId = copy.ConversationModelId,

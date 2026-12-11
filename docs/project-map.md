@@ -11,7 +11,7 @@
 > a mod source or MCP module is missing from this map, or when the map names a path that no longer
 > exists. They don't catch outdated prose, so skim the sections you touched.
 >
-> Snapshot: 2026-11-26, `dev` on v0.19.6 (game v0.111.1 stable + v0.114.0 public beta). Deeper references: [api.md](api.md) (HTTP contract),
+> Snapshot: 2026-12-11, `dev` on v0.20.0 (game v0.111.1 stable + v0.115.0 public beta). Deeper references: [api.md](api.md) (HTTP contract),
 > [ADR 0001](adr/0001-single-action-surface.md) (one action surface),
 > [ADR 0002](adr/0002-two-mcp-surfaces.md) (two MCP surfaces), `.trellis/spec/` (coding specs),
 > `AGENTS.md` (build/test/release commands; local, gitignored), `.trellis/spec/index.md`.
@@ -281,10 +281,10 @@ one action runs at a time.
 - `STS2AIAgent/Game/GameStateService.FaultIsolation.cs` — per-section fault isolation wrapper (`GuardStateSection`) for `BuildStatePayload`: catches unexpected sub-builder exceptions, logs deduplicated warnings, and records faults in `SectionFaults` (surfaced in `/health.compatibility.state_builder_faults`).
 - `STS2AIAgent/Game/StateSectionFaultTracker.cs` — pure bounded tracker behind `GameStateService.SectionFaults` (deduplicated log throttling, active/recovered state, and `/health` snapshots).
 - `STS2AIAgent/Game/GameStateService.Predicates.cs` — every `Can*` gate and action-level `Is*` helper.
-- `STS2AIAgent/Game/GameApiCompatibility.cs` — cached public API bindings for Steam stable and public beta. Resolves optional Fool resources and run modes, native merchant actions and reward transitions, and the loaded values of moved combat enum members.
+- `STS2AIAgent/Game/GameApiCompatibility.cs` — cached public API bindings for Steam stable and public beta. Resolves optional Fool resources (`MelodyCmd.Has*Melody` on v0.115+ / `Played*ThisTurn` on v0.113–v0.114) and run modes, native merchant actions and reward transitions, `Hook.ModifyHpLost` (10-arg with `DamagePreviewTiming` on v0.115+ / 9-arg legacy), and the loaded values of moved combat enum members.
 - `STS2AIAgent/Game/GameStateService.Combat.cs` — the `CombatActionGate` (evaluated once per build; 200 ms stability sampler), hand cards (`playable`, `valid_target_indices`), target index helpers, intents. The hand snapshot marks a `Shoot` card unavailable when its owner has no ready arrow. Explicit plays still use the native action checks. The Fool's melody-card count reads finished plays for the current player and turn. The legacy arrow break flag is optional since v0.114.0.
 - `STS2AIAgent/Game/GameStateService.Probe.cs` — cheap reads for the auto-play hot paths: `ProbeActionable()` (combat gate + action names + readiness, no payload; what `GameBridge`'s actionable wait calls every frame) and `BuildTurnProbe()` (screen / phase / run id / in-combat / act for `AutoPlayLoopAsync`). Same sources and order as `BuildStatePayload`; pinned by `ActionabilityProbeContractTests`.
-- `STS2AIAgent/Game/GameStateService.CombatMath.cs` — combat arithmetic for compact view v13: `TryGetCombatCardId` (`NetCombatCardDb`, stable per combat → `hand[].cid`), `FormatCardType` (→ `type`), per-target damage previews (`UpdateDynamicVarPreview` against each enemy on a cloned var set; hits from `CalculatedHits`/`Repeat`/a literal two-hit list, unknown → null), `combat.threat` (incoming / block needed / hp after / lethal, `kill_options`, `max_block`) via `CombatMathPolicy`; cached only within one process frame + combat identity + complete combat payload (HP, intent, targets, values included); unknown hit counts and random/self-target totals are omitted rather than guessed; off with `combatMathEnabled`.
+- `STS2AIAgent/Game/GameStateService.CombatMath.cs` — combat arithmetic for compact view v13: `TryGetCombatCardId` (`NetCombatCardDb`, stable per combat → `hand[].cid`), `FormatCardType` (→ `type`), per-target damage previews (`UpdateDynamicVarPreview` against each enemy on a cloned var set; hits from `CalculatedHits`/`HitCount`/`Repeat`/a literal two-hit list, unknown → null), multi-instance block via `CalculatedBlockGains` (v0.115 `HarmonicShield`), `combat.threat` (incoming / block needed / hp after / lethal, `kill_options`, `max_block`) via `CombatMathPolicy`; cached only within one process frame + combat identity + complete combat payload (HP, intent, targets, values included); unknown hit counts and random/self-target totals are omitted rather than guessed; off with `combatMathEnabled`.
 - `STS2AIAgent/Game/CombatMathPolicy.cs` — pure threat summary, per-cell after-block/kill, knapsack kill options and max block (estimates: ignore draw and mid-turn buffs).
 - `STS2AIAgent/Game/GameStateService.CombatRisks.cs` — `end_turn_will_kill_player` and related flags from Doom, Poison, Constrict, Magic Bomb and Sandpit. In a solo standard fight, a single lightning passive that can kill the last enemy through native damage checks takes precedence over Doom.
 - `STS2AIAgent/Game/GameStateService.Rooms.cs` — event, rest, crystal sphere, game over, chest and capstone payloads.
@@ -506,6 +506,7 @@ but hasn't settled; the agent treats a run of these as a stall (`NoProgressPolic
 - `mcp_server/src/sts2_mcp/legacy_tools.py` — per-action tools for the `full` profile.
 - `mcp_server/src/sts2_mcp/handoff.py` — planner, combat and event handoff packets (`layered`+).
 - `mcp_server/src/sts2_mcp/knowledge.py` — on-disk knowledge base (`agent_knowledge/`, `STS2_AGENT_KNOWLEDGE_DIR`).
+- `mcp_server/src/sts2_mcp/file_locks.py` — re-entrant cross-instance/cross-process root lock and atomic text writes used by `knowledge.py`.
 - `mcp_server/src/sts2_mcp/network_server.py` — HTTP transport (uvicorn); defaults are env-backed (`STS2_API_BASE_URL`).
 - `mcp_server/src/sts2_mcp/__main__.py` — `python -m sts2_mcp` → stdio server.
 - `mcp_server/src/sts2_mcp/__init__.py` — package marker.

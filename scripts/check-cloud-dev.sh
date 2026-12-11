@@ -381,7 +381,7 @@ if [[ "$mode" != "none" ]]; then
         --nologo -v minimal "-p:Sts2DataDir=$min_data_dir"
     fi
 
-    if [[ -n "$godot_bin" && -x "$godot_bin" && -f "$data_dir/sts2.dll" ]]; then
+    if [[ -n "$dotnet_bin" && "$sdk9" -gt 0 && -n "$godot_bin" && -x "$godot_bin" && -f "$data_dir/sts2.dll" ]]; then
       run_check "mod DLL + PCK stages (build-mod.sh)" \
         bash "$repo_root/scripts/build-mod.sh" --configuration Release \
         --data-dir "$data_dir" --godot-exe "$godot_bin" --skip-install

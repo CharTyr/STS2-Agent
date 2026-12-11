@@ -293,6 +293,68 @@ class DevAuditRegressionTests(unittest.TestCase):
         self.assertTrue(md)
         self.assertEqual(strategy_for_screen(md, "combat"), strategy_for_screen(md, "COMBAT"))
 
+    def test_client_get_game_data_collection_uses_url_parse_quote(self) -> None:
+        response = MagicMock()
+        response.__enter__.return_value = response
+        response.read.return_value = b'{"ok":true,"data":{"collection":"cards","items":[{"id":"STRIKE"}]}}'
+        with patch("sts2_mcp.client.request.urlopen", return_value=response) as opened:
+            payload = Sts2Client(base_url=BASE_URL).get_game_data_collection("cards")
+        self.assertEqual(payload["collection"], "cards")
+        self.assertEqual(payload["items"][0]["id"], "STRIKE")
+        req = opened.call_args.args[0]
+        self.assertEqual(req.full_url, f"{BASE_URL}/data/cards")
+
+    def test_server_get_game_data_item_validates_collection_before_empty_id(self) -> None:
+        client = MagicMock()
+        server = create_server(client=client, tool_profile="guided")
+        tool = asyncio.run(server.get_tool("get_game_data_item"))
+
+        bad_collection = tool.fn(collection="../state", item_id="")
+        self.assertIsInstance(bad_collection, dict)
+        self.assertEqual(bad_collection["error"]["code"], "collection_not_found")
+        client.get_game_data_collection.assert_not_called()
+
+        empty_id = tool.fn(collection="cards", item_id="   ")
+        self.assertIsNone(empty_id)
+        client.get_game_data_collection.assert_not_called()
+
+    def test_knowledge_cross_instance_writes_and_readonly_no_lock_file(self) -> None:
+        import tempfile
+        import threading
+        from pathlib import Path
+        from sts2_mcp import knowledge
+
+        with tempfile.TemporaryDirectory() as tmp:
+            missing_root = Path(tmp) / "uncreated"
+            ro_kb = knowledge.Sts2KnowledgeBase(root_dir=missing_root)
+            entry = ro_kb.resolve_combat_entry_by_key("jaw_worm", create_if_missing=False)
+            self.assertFalse(entry.exists)
+            self.assertFalse(missing_root.exists())
+
+            shared_root = Path(tmp) / "shared"
+            errors: list[Exception] = []
+
+            def worker(idx: int) -> None:
+                try:
+                    inst = knowledge.Sts2KnowledgeBase(root_dir=shared_root)
+                    inst.append_combat_note_by_key(combat_key="jaw_worm", note=f"cross-inst-{idx}")
+                except Exception as exc:  # noqa: BLE001
+                    errors.append(exc)
+
+            threads = [threading.Thread(target=worker, args=(i,)) for i in range(6)]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join(timeout=10)
+            self.assertEqual(errors, [])
+            final_entry = knowledge.Sts2KnowledgeBase(root_dir=shared_root).resolve_combat_entry_by_key(
+                "jaw_worm",
+                create_if_missing=False,
+            )
+            self.assertTrue(final_entry.exists)
+            for i in range(6):
+                self.assertIn(f"cross-inst-{i}", final_entry.content)
+
 
 if __name__ == "__main__":
     unittest.main()

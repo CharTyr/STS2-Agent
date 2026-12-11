@@ -40,6 +40,7 @@ internal static class AuditRegressionTests
         yield return ("Audit.LocalSocketFramingAndTruncation", LocalSocketTransportTests.SplitHeaderDelimiterDuplicateHeadersAndTruncatedBodyHandled);
         yield return ("Audit.LlmSseErrorsUtf8BoundaryAndRedaction", OpenAiCompatibleClientTests.SseErrorsEmojiChunkBoundaryAndKeyRedaction);
         yield return ("Audit.NativeMcpSessionChunkCapDiffAndTurnPlan", McpServiceTests.AuditRegressions_SessionIsolationChunkedCapDiffNullsAndTurnPlan);
+        yield return ("Audit.Wave2RuntimeLlmRestAndUiContracts", Wave2RuntimeLlmRestAndUiContracts);
     }
 
     private static void MaxOutputTokensNullAndTimeoutClamp()
@@ -209,6 +210,145 @@ internal static class AuditRegressionTests
         Assert.Equal(5, parts.Count);
         Assert.Contains("2/3", parts[0]);
         Assert.True(parts[1].Length > 0);
+    }
+
+    private sealed class FixedErrorHttpHandler(System.Net.HttpStatusCode status, string body) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent(body) });
+    }
+
+    private static async Task Wave2RuntimeLlmRestAndUiContracts()
+    {
+        // 1. CompanionPlaySettings.From coalesces null ApiKey/Model so IsValid stays true.
+        var settings = AgentSettings.CreateDefault();
+        settings.Endpoints[0].ApiKey = null!;
+        settings.Models[0].Model = null!;
+        var companion = CompanionPlaySettings.From(settings);
+        Assert.True(companion.IsValid, "CompanionPlaySettings.From should coalesce null ApiKey/Model.");
+        Assert.Equal(string.Empty, companion.Endpoints[0].ApiKey);
+        Assert.Equal(string.Empty, companion.Models[0].Model);
+
+        // 2. SseCompletionAccumulator treats null delta.tool_calls[].index as 0 rather than dropping the call.
+        const string nullIndexSse = """
+        data: {"choices":[{"delta":{"tool_calls":[{"index":null,"id":"call_null","function":{"name":"act","arguments":"{\"action\":\"end_turn\"}"}}]}}]}
+
+        data: [DONE]
+        """;
+        var parsedNullIdx = OpenAiCompatibleClient.ParseSsePayload(nullIndexSse);
+        Assert.Single(parsedNullIdx.ToolCalls);
+        Assert.Equal("act", parsedNullIdx.ToolCalls[0].Name);
+        Assert.Contains("end_turn", parsedNullIdx.ToolCalls[0].ArgumentsJson);
+
+        // 3. Both SSE errors and non-success HTTP FormatError redact a key straddling char 400;
+        //    ReadErrorStatusCode prefers HTTP status/status_code over vendor code (even when code is 400..599).
+        const string secret = "sk-1234567890abcdef1234567890abcdef";
+        var prefix = new string('x', 390) + " ";
+        LlmException? straddleEx = null;
+        try
+        {
+            OpenAiCompatibleClient.ParseSsePayload($"data: {{\"error\":{{\"message\":\"{prefix}{secret} tail\",\"code\":500,\"status\":429}}}}\n\n");
+        }
+        catch (LlmException ex)
+        {
+            straddleEx = ex;
+        }
+        Assert.NotNull(straddleEx);
+        Assert.Equal<int?>(429, straddleEx!.StatusCode);
+        Assert.False(straddleEx.Message.Contains("sk-123456", StringComparison.Ordinal), "Secret straddling truncation boundary must be redacted before slicing.");
+
+        // Non-success HTTP response exercises FormatError directly on a plain-text body straddling char 400.
+        var httpClient = new OpenAiCompatibleClient(
+            new LlmEndpoint { BaseUrl = "https://example.test/v1", ApiKey = "sk-client" },
+            new FixedErrorHttpHandler(System.Net.HttpStatusCode.TooManyRequests, prefix + secret + " tail"));
+        LlmException? httpEx = null;
+        try
+        {
+            await httpClient.PingAsync("gpt-5", CancellationToken.None);
+        }
+        catch (LlmException ex)
+        {
+            httpEx = ex;
+        }
+        Assert.NotNull(httpEx);
+        Assert.Equal<int?>(429, httpEx!.StatusCode);
+        Assert.False(httpEx.Message.Contains("sk-123456", StringComparison.Ordinal), "HTTP FormatError must redact secrets before 400-char slicing.");
+
+        LlmException? vendorOnlyEx = null;
+        try
+        {
+            OpenAiCompatibleClient.ParseSsePayload("""data: {"error":{"message":"quota","code":10003}}""" + "\n\n");
+        }
+        catch (LlmException ex)
+        {
+            vendorOnlyEx = ex;
+        }
+        Assert.NotNull(vendorOnlyEx);
+        Assert.Null(vendorOnlyEx!.StatusCode);
+
+        // 4. Source contracts for Godot/game-side wave-2 fixes.
+        var roomsSource = AgentSourceFixture.Read("STS2AIAgent/Game/GameActionService.Rooms.cs");
+        Assert.Contains("selectedOptionId.Equals(\"COOK\", StringComparison.OrdinalIgnoreCase)", roomsSource);
+        Assert.Contains("targetManager.CancelTargeting();", roomsSource);
+
+        var gameThreadSource = AgentSourceFixture.Read("STS2AIAgent/Game/GameThread.cs");
+        Assert.Contains("bool abandonOnTimeout = true", gameThreadSource);
+        var invokeBody = AgentSourceFixture.DeclarationBody(
+            gameThreadSource,
+            "public static async Task<T> InvokeAsync<T>(Func<T> action, TimeSpan timeout, CancellationToken cancellationToken, bool abandonOnTimeout = true)");
+        var cancelBeforePost = invokeBody.IndexOf("cancellationToken.ThrowIfCancellationRequested();", StringComparison.Ordinal);
+        var postPos = invokeBody.IndexOf("_syncContext.Post(", StringComparison.Ordinal);
+        Assert.True(cancelBeforePost > 0 && postPos > cancelBeforePost, "GameThread.InvokeAsync must validate cancellation before posting to the game thread.");
+
+        var turboSource = AgentSourceFixture.Read("STS2AIAgent/Agent/AgentRuntime.Turbo.cs");
+        Assert.Contains("abandonOnTimeout: false", turboSource);
+        Assert.Contains("_turboEpoch", turboSource);
+
+        var teamSource = AgentSourceFixture.Read("STS2AIAgent/Agent/AgentRuntime.Team.cs");
+        var replyBody = AgentSourceFixture.MethodBody(teamSource, "ReplyToTeammateAsync");
+        var observePos = replyBody.IndexOf("_teamConversation.ObserveCombatScope(liveScope);", StringComparison.Ordinal);
+        var addPos = replyBody.IndexOf("_teamConversation.Add(\"user\", text, intent);", StringComparison.Ordinal);
+        Assert.True(observePos > 0 && addPos > observePos, "ReplyToTeammateAsync must refresh live combat scope before recording the teammate message.");
+        Assert.Contains("checkState: ObserveSessionState", replyBody);
+
+        var sessionSource = AgentSourceFixture.Read("STS2AIAgent/Agent/AgentRuntime.Session.cs");
+        var obsStateBody = AgentSourceFixture.MethodBody(sessionSource, "ObserveSessionState");
+        var runCheckIdx = obsStateBody.IndexOf("if (_sessionRunId != runId) return;", StringComparison.Ordinal);
+        var scopeUpdateIdx = obsStateBody.IndexOf("_teamConversation.ObserveCombatScope", StringComparison.Ordinal);
+        Assert.True(runCheckIdx > 0 && scopeUpdateIdx > runCheckIdx, "ObserveSessionState must validate run_id against _sessionRunId before updating combat scope.");
+
+        var modelTestSource = AgentSourceFixture.Read("STS2AIAgent/Agent/AgentRuntime.ModelTest.cs");
+        var testCore = AgentSourceFixture.MethodBody(modelTestSource, "TestModelCoreAsync");
+        Assert.Contains("current.HasSeenFirstRunGuide = true;", testCore);
+        Assert.Contains("lock (_settingsSaveGate)", testCore);
+        Assert.Contains("_store.Save(snapshotToSave!);", testCore);
+        Assert.False(testCore.Contains("SaveSettings(", StringComparison.Ordinal));
+
+        var decisionSource = AgentSourceFixture.Read("STS2AIAgent/Agent/AgentLoop.Decision.cs");
+        var waitPos = decisionSource.IndexOf("WaitBeforePrimaryRequestAsync", StringComparison.Ordinal);
+        var recheckPos = decisionSource.IndexOf("settings = _settings();", waitPos, StringComparison.Ordinal);
+        var nonCombatPos = decisionSource.IndexOf("settings.NonCombatOnlyEnabled", recheckPos, StringComparison.Ordinal);
+        Assert.True(waitPos > 0 && recheckPos > waitPos && nonCombatPos > recheckPos,
+            "AgentLoop.Decision must refresh settings after pacing/Jev wait and before re-checking NonCombatOnlyEnabled.");
+
+        var combatMathSource = AgentSourceFixture.Read("STS2AIAgent/Game/GameStateService.CombatMath.cs");
+        var previewBlockBody = AgentSourceFixture.MethodBody(combatMathSource, "ReadPreviewBlock");
+        var calcIdx = previewBlockBody.IndexOf("\"CalculatedBlock\"", StringComparison.Ordinal);
+        var gainsIdx = previewBlockBody.IndexOf("\"CalculatedBlockGains\"", StringComparison.Ordinal);
+        Assert.True(calcIdx > 0 && gainsIdx > calcIdx, "ReadPreviewBlock must apply CalculatedBlockGains to both CalculatedBlock and Block.");
+
+        var chatCardSource = AgentSourceFixture.Read("STS2AIAgent/Ui/AgentOverlayHost.ChatCard.cs");
+        Assert.Contains("_showThinking.SetPressedNoSignal(settings.ShowThinkingInChat);", chatCardSource);
+
+        var pagesSource = AgentSourceFixture.Read("STS2AIAgent/Ui/AgentOverlayHost.Pages.cs");
+        Assert.Contains("_companionMode.Select(AgentRuntime.Instance.Settings.CompanionControlMode == \"external\" ? 1 : 0);", pagesSource);
+
+        var playControlSource = AgentSourceFixture.Read("STS2AIAgent/Ui/AgentOverlayHost.PlayControl.cs");
+        var syncBody = AgentSourceFixture.MethodBody(playControlSource, "SaveSettingsAndSyncJevAsync");
+        var tryIdx = syncBody.IndexOf("try", StringComparison.Ordinal);
+        var refreshIdx = syncBody.IndexOf("RefreshDynamic", StringComparison.Ordinal);
+        var finallyIdx = syncBody.IndexOf("finally", StringComparison.Ordinal);
+        Assert.True(tryIdx > 0 && refreshIdx > tryIdx && finallyIdx > refreshIdx, "RefreshDynamic must execute inside try/finally that releases _companionSettingsGate.");
     }
 }
 

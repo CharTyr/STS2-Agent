@@ -23,7 +23,7 @@ Connect an AI to Slay the Spire 2: configure an LLM in-game to play or co-op bes
 [h2]Extras[/h2]
 [list]
 [*]Includes decision logs, end-of-run reports, 8 UI themes, and automatic English / Chinese UI.
-[*]Supports Slay the Spire 2 [b]v0.111.1[/b] (Steam stable) and [b]v0.114.0[/b] (public-beta).
+[*]Supports Slay the Spire 2 [b]v0.111.1[/b] (Steam stable) and [b]v0.115.0[/b] (public-beta).
 [/list]
 
 Actively developed — bug reports and ideas are welcome:

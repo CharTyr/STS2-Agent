@@ -21,6 +21,7 @@ using MegaCrit.Sts2.Core.Nodes.CommonUi;
 using MegaCrit.Sts2.Core.Nodes.Debug;
 using MegaCrit.Sts2.Core.Nodes.Debug.Multiplayer;
 using MegaCrit.Sts2.Core.Nodes.Events.Custom;
+using MegaCrit.Sts2.Core.Nodes.Ftue;
 using MegaCrit.Sts2.Core.Nodes.GodotExtensions;
 using MegaCrit.Sts2.Core.Nodes.Rewards;
 using MegaCrit.Sts2.Core.Nodes.Screens;
@@ -290,15 +291,20 @@ internal static partial class GameActionService
             });
         }
 
+        var currentScreen = ActiveScreenContext.Instance.GetCurrentScreen();
         var payload = GameStateService.BuildStatePayload();
         var settings = AgentRuntime.Instance.Settings;
-        // Same route switch as invite_ai_teammate: an unverified play model no longer blocks the
-        // launch, it only means the teammate comes up paused for an external agent.
-        var companionAutoPlay = FirstRunSetup.Evaluate(settings).ReadyToInvite;
+        // Same route switch as invite_ai_teammate: explicit external mode always hands control to an
+        // outside agent; otherwise an unverified play model launches paused instead of blocking.
+        var companionAutoPlay = !string.Equals(settings.CompanionControlMode, "external", StringComparison.OrdinalIgnoreCase)
+            && FirstRunSetup.Evaluate(settings).ReadyToInvite;
+        var effectiveScreen = GameStateService.IsRootMainMenu(currentScreen)
+            ? "MAIN_MENU"
+            : string.Equals(payload.screen, "MAIN_MENU", StringComparison.Ordinal) ? "MAIN_MENU_SUBMENU" : payload.screen;
         var error = CoopLaunchPolicy.GetError(
             InstanceRole.IsCompanion,
             AgentRuntime.Instance.PlayRunning,
-            payload.screen,
+            effectiveScreen,
             settings,
             requireVerifiedPlayModel: companionAutoPlay);
         if (error != null)
@@ -442,10 +448,11 @@ internal static partial class GameActionService
             });
         }
 
-        // A play model that passed 测试连接 is what makes auto-play possible, so it also picks the
-        // route: without one the teammate still launches, it just waits for an external agent
-        // instead of starting the loop. See the two routes in docs/api.md.
-        var companionAutoPlay = FirstRunSetup.Evaluate(settings).ReadyToInvite;
+        // Respect explicit external mode even when a solo play model is verified; otherwise a play
+        // model that passed 测试连接 enables auto-play while an unverified one launches paused for
+        // external takeover. See the two routes in docs/api.md.
+        var companionAutoPlay = !string.Equals(settings.CompanionControlMode, "external", StringComparison.OrdinalIgnoreCase)
+            && FirstRunSetup.Evaluate(settings).ReadyToInvite;
         var canReconnect = LocalDualInstanceLauncher.CanReconnect;
         var effectiveScreen = canReconnect
             ? "MAIN_MENU"
@@ -604,5 +611,37 @@ internal static partial class GameActionService
         }
 
         method.Invoke(scene, args);
+    }
+
+    private static async Task<bool> WaitForFastHostLobbyOpenAsync(NMainMenu mainMenu, TimeSpan timeout)
+    {
+        var deadline = DateTime.UtcNow + timeout;
+        while (DateTime.UtcNow < deadline)
+        {
+            await WaitForNextFrameAsync();
+            if (IsFastHostLobbyOpen(mainMenu))
+            {
+                return true;
+            }
+        }
+
+        return IsFastHostLobbyOpen(mainMenu);
+    }
+
+    private static bool IsFastHostLobbyOpen(NMainMenu mainMenu)
+    {
+        if (IsCharacterSelectOpen())
+        {
+            return true;
+        }
+
+        // First-time multiplayer ascension hosts push NAscensionMultiplayerFtue directly over
+        // NCharacterSelectScreen after FastHost has already created the ENet lobby. Recognize the
+        // hosted screen under an NFtue (never an error popup) so the invite succeeds cleanly.
+        return GodotObject.IsInstanceValid(mainMenu)
+            && mainMenu.SubmenuStack.Peek() is NCharacterSelectScreen cs
+            && GodotObject.IsInstanceValid(cs)
+            && cs.Lobby != null
+            && GameStateService.GetOpenModal() is NFtue;
     }
 }

@@ -35,6 +35,7 @@ internal sealed partial class AgentRuntime
     /// card is the truth about this model, not a role summary lines away.
     /// </summary>
     private readonly SemaphoreSlim _modelVerificationGate = new(1, 1);
+    private readonly object _settingsSaveGate = new();
 
     public async Task<string> TestModelAsync(string modelId, CancellationToken cancellationToken)
     {
@@ -135,70 +136,73 @@ internal sealed partial class AgentRuntime
 
         var playRoleVerified = false;
         AgentSettings? snapshotToSave = null;
-        lock (_gate)
+        lock (_settingsSaveGate)
         {
-            var current = _settings;
-            var target = current.FindModel(model.Id);
-            var currentEndpoint = target == null ? null : current.FindEndpoint(target.EndpointId);
-            if (target == null || currentEndpoint == null || !currentEndpoint.Enabled
-                || !string.Equals(ModelRoleProbe.Fingerprint(new ResolvedModel(currentEndpoint, target)), fingerprint,
-                    StringComparison.OrdinalIgnoreCase))
-                return Loc.T("配置已变更，请重新测试。");
-
-            current.ModelTests.RemoveAll(item => string.Equals(item.ModelId, model.Id, StringComparison.OrdinalIgnoreCase));
-            current.ModelTests.Add(record);
-            // The probe is the authority only when it actually answered: a transient failure leaves
-            // SupportsTools where it was rather than downgrading a working model on a bad day.
-            if (record.Status == "verified")
+            lock (_gate)
             {
-                target.SupportsTools = record.Tools == "supported";
-            }
+                var current = _settings;
+                var target = current.FindModel(model.Id);
+                var currentEndpoint = target == null ? null : current.FindEndpoint(target.EndpointId);
+                if (target == null || currentEndpoint == null || !currentEndpoint.Enabled
+                    || !string.Equals(ModelRoleProbe.Fingerprint(new ResolvedModel(currentEndpoint, target)), fingerprint,
+                        StringComparison.OrdinalIgnoreCase))
+                    return Loc.T("配置已变更，请重新测试。");
 
-            // The card test is the one the first-run guide tells the player to run, so it must also
-            // settle the role records the invite gate, the teammate resume gate and the first-run
-            // verdict read. Without this a green badge still launched a teammate that never played.
-            foreach (var role in new[] { ModelRoleNames.Conversation, ModelRoleNames.Play, ModelRoleNames.Vision })
-            {
-                var roleModel = ModelRoleProbe.Resolve(current, role);
-                if (roleModel == null
-                    || !string.Equals(ModelRoleProbe.Fingerprint(roleModel), fingerprint, StringComparison.OrdinalIgnoreCase))
-                {
-                    continue;
-                }
-
+                current.ModelTests.RemoveAll(item => string.Equals(item.ModelId, model.Id, StringComparison.OrdinalIgnoreCase));
+                current.ModelTests.Add(record);
+                // The probe is the authority only when it actually answered: a transient failure leaves
+                // SupportsTools where it was rather than downgrading a working model on a bad day.
                 if (record.Status == "verified")
                 {
-                    ModelRoleProbe.Upsert(current, ModelRoleProbe.FromSuccess(role, roleModel, record.Tools == "supported"));
-                    playRoleVerified |= role == ModelRoleNames.Play && record.Tools == "supported";
+                    target.SupportsTools = record.Tools == "supported";
                 }
-                else if (failure != null)
+
+                // The card test is the one the first-run guide tells the player to run, so it must also
+                // settle the role records the invite gate, the teammate resume gate and the first-run
+                // verdict read. Without this a green badge still launched a teammate that never played.
+                foreach (var role in new[] { ModelRoleNames.Conversation, ModelRoleNames.Play, ModelRoleNames.Vision })
                 {
-                    ModelRoleProbe.Upsert(current, ModelRoleProbe.FromException(role, roleModel, failure));
+                    var roleModel = ModelRoleProbe.Resolve(current, role);
+                    if (roleModel == null
+                        || !string.Equals(ModelRoleProbe.Fingerprint(roleModel), fingerprint, StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+
+                    if (record.Status == "verified")
+                    {
+                        ModelRoleProbe.Upsert(current, ModelRoleProbe.FromSuccess(role, roleModel, record.Tools == "supported"));
+                        playRoleVerified |= role == ModelRoleNames.Play && record.Tools == "supported";
+                    }
+                    else if (failure != null)
+                    {
+                        ModelRoleProbe.Upsert(current, ModelRoleProbe.FromException(role, roleModel, failure));
+                    }
                 }
+
+                if (playRoleVerified)
+                {
+                    current.HasSeenFirstRunGuide = true;
+                }
+
+                snapshotToSave = SettingsClone.Clone(current);
             }
 
-            snapshotToSave = SettingsClone.Clone(current);
+            try
+            {
+                // Persist under _settingsSaveGate (same lock as SaveSettings) so a concurrent
+                // SaveSettings call can never be overwritten on disk by an older cloned snapshot.
+                _store.Save(snapshotToSave!);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                NoteEvent("model test result could not be saved: " + ex.Message);
+            }
         }
 
         if (playRoleVerified)
         {
             ClearModelTestFailure();
-            MarkFirstRunGuideSeen();
-            lock (_gate)
-            {
-                snapshotToSave = SettingsClone.Clone(_settings);
-            }
-        }
-
-        try
-        {
-            // Persist a cloned snapshot rather than the live shared object: SaveSettings runs
-            // EnsureValidShape() and serializes lists outside _gate.
-            SaveSettings(snapshotToSave!);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            NoteEvent("model test result could not be saved: " + ex.Message);
         }
 
         RaiseChanged();

@@ -489,9 +489,16 @@ internal static partial class GameStateService
 
     private static int ReadPreviewBlock(CombatHandCardPayload card)
     {
-        var value = card.dynamic_values.FirstOrDefault(entry => entry.name == "CalculatedBlock")
+        var block = card.dynamic_values.FirstOrDefault(entry => entry.name == "CalculatedBlock")
             ?? card.dynamic_values.FirstOrDefault(entry => entry.name == "Block");
-        return value == null ? 0 : Math.Max(0, value.current_value);
+        if (block == null)
+        {
+            return 0;
+        }
+
+        var perGain = Math.Max(0, block.current_value);
+        var gains = card.dynamic_values.FirstOrDefault(entry => entry.name == "CalculatedBlockGains");
+        return gains != null ? perGain * Math.Max(0, gains.current_value) : perGain;
     }
 
     /// <summary>
@@ -515,7 +522,11 @@ internal static partial class GameStateService
                     blockable += Math.Max(0, SafeReadNullableInt(() => constrict.Amount).GetValueOrDefault());
                     break;
                 case MagicBombPower magicBomb:
-                    unblockable += Math.Max(0, SafeReadNullableInt(() => magicBomb.Amount).GetValueOrDefault());
+                    // MagicBombPower deals ValueProp.Unpowered (blockable) damage only if its Applier is alive.
+                    if (magicBomb.Applier is { IsDead: false })
+                    {
+                        blockable += Math.Max(0, SafeReadNullableInt(() => magicBomb.Amount).GetValueOrDefault());
+                    }
                     break;
             }
         }
