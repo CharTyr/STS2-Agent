@@ -817,7 +817,10 @@ internal sealed partial class AgentRuntime
 
     private async Task CompanionEntryAsync(CancellationToken cancellationToken)
     {
-        var joined = await DualInstanceCoordinator.RunCompanionBootstrapAsync(cancellationToken, _externalCompanion);
+        var joined = await DualInstanceCoordinator.RunCompanionBootstrapAsync(
+            cancellationToken,
+            _externalCompanion,
+            () => _companionAutoStartSuppressed);
         if (!joined)
         {
             SetStatus(Loc.T("同伴实例加入大厅失败"));
@@ -827,11 +830,7 @@ internal sealed partial class AgentRuntime
         try
         {
             _companionReady = true;
-            var autoPlay = Environment.GetEnvironmentVariable("STS2_AGENT_AUTOPLAY");
-            if (!_companionAutoStartSuppressed &&
-                (string.Equals(autoPlay, "1", StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(autoPlay, "true", StringComparison.OrdinalIgnoreCase) ||
-                string.IsNullOrWhiteSpace(autoPlay)))
+            if (!_companionAutoStartSuppressed && !_externalCompanion)
             {
                 StartAutoPlay();
             }
@@ -912,7 +911,7 @@ internal sealed partial class AgentRuntime
                     boundary.Check(snapshot.Item1, snapshot.Item2, snapshot.Item3);
                     // The boundary only remembers a run it has already entered. A fresh frame is
                     // what may switch or clear the persisted session.
-                    ObserveSessionStateSnapshot(snapshot.Item3, snapshot.Item1, snapshot.Item2);
+                    ObserveSessionStateSnapshot(snapshot.Item3, snapshot.Item1, snapshot.Item2, snapshot.Item4);
                     moment = ObserveProactiveMoment(snapshot.Item1, snapshot.Item4);
                     // This gate sits before companion immediates, the Jev/LLM turn, the strategy
                     // planner observation and proactive chat. The lower AgentLoop gate still covers

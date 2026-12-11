@@ -133,7 +133,8 @@ internal static class DualInstanceCoordinator
 
     public static async Task<bool> RunCompanionBootstrapAsync(
         CancellationToken cancellationToken,
-        bool externalCompanion = false)
+        bool externalCompanion = false,
+        Func<bool>? stopAtRunChoice = null)
     {
         if (!InstanceRole.IsCompanion)
         {
@@ -156,12 +157,13 @@ internal static class DualInstanceCoordinator
                 });
                 var snapshot = await GetBootstrapSnapshotAsync();
                 var autoSelectCharacter = AgentRuntime.Instance?.Settings?.CompanionAutoSelectCharacter ?? true;
+                var yieldAtRunChoice = externalCompanion || stopAtRunChoice?.Invoke() == true;
                 var next = CoopLaunchPolicy.NextCompanionBootstrapAction(
                     snapshot.Screen,
                     snapshot.Actions,
                     snapshot.HasLobby,
                     autoSelectCharacter,
-                    externalCompanion);
+                    yieldAtRunChoice);
                 if (CoopLaunchPolicy.WaitsForHumanChoice(snapshot.Screen, snapshot.Actions, snapshot.HasLobby, autoSelectCharacter))
                 {
                     // The five-minute budget covers machine steps only. While a person is choosing
@@ -191,9 +193,9 @@ internal static class DualInstanceCoordinator
                     continue;
                 }
 
-                if (CoopLaunchPolicy.CompanionHasJoinedRun(snapshot.Screen, snapshot.Actions, externalCompanion))
+                if (CoopLaunchPolicy.CompanionHasJoinedRun(snapshot.Screen, snapshot.Actions, yieldAtRunChoice))
                 {
-                    Log.Info(externalCompanion
+                    Log.Info(yieldAtRunChoice
                         ? $"{LogPrefix} Companion reached {snapshot.Screen}; ready for external control"
                         : $"{LogPrefix} Companion reached {snapshot.Screen}; auto-play can start");
                     return true;

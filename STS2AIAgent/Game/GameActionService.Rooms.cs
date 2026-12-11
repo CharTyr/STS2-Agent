@@ -879,9 +879,10 @@ internal static partial class GameActionService
         {
             stable = await CompleteRestOptionTargetSelectionAsync(chooseTask, targetPlayer!, TimeSpan.FromSeconds(10));
         }
-        else if (selectedOptionId.Equals("SMITH", StringComparison.OrdinalIgnoreCase))
+        else if (selectedOptionId.Equals("SMITH", StringComparison.OrdinalIgnoreCase) ||
+                 selectedOptionId.Equals("COOK", StringComparison.OrdinalIgnoreCase))
         {
-            // SMITH keeps the task open until the follow-up card selection
+            // SMITH and COOK keep the task open until the follow-up card selection
             // completes. Return as soon as the transition into that screen is visible.
             ObserveBackgroundResult(chooseTask, "choose_rest_option");
             stable = await WaitForRestOptionTransitionAsync(TimeSpan.FromSeconds(10));
@@ -992,6 +993,7 @@ internal static partial class GameActionService
         var targetNode = ResolveRestSiteTargetNode(targetPlayer);
         if (targetNode == null)
         {
+            targetManager.CancelTargeting();
             ObserveBackgroundResult(chooseTask, "choose_rest_option");
             throw new ApiException(503, "state_unavailable", "Rest-site target node is unavailable.", new
             {

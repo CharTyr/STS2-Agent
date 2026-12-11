@@ -209,6 +209,11 @@ internal sealed partial class AgentOverlayHost
             var mainModel = settings.FindModel(settings.ConversationModelId);
             SelectComboByMetadata(_chatThinkingIntensityCombo, mainModel?.ThinkingIntensity ?? settings.ThinkingIntensity);
         }
+
+        if (_showThinking != null && GodotObject.IsInstanceValid(_showThinking))
+        {
+            _showThinking.SetPressedNoSignal(settings.ShowThinkingInChat);
+        }
     }
 
     /// <summary>

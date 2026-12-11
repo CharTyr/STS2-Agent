@@ -40,8 +40,14 @@ internal sealed class TeamConversation
             using var doc = JsonDocument.Parse(stateJson);
             var root = doc.RootElement;
             if (root.ValueKind != JsonValueKind.Object) return null;
-            if (!root.TryGetProperty("screen", out var screenEl) || screenEl.ValueKind != JsonValueKind.String
-                || !string.Equals(screenEl.GetString(), "COMBAT", StringComparison.OrdinalIgnoreCase))
+            var screen = root.TryGetProperty("screen", out var screenEl) && screenEl.ValueKind == JsonValueKind.String
+                ? screenEl.GetString()
+                : null;
+            var inCombat = root.TryGetProperty("in_combat", out var inCombatEl)
+                && inCombatEl.ValueKind == JsonValueKind.True;
+            var activeCombat = (inCombat || string.Equals(screen, "COMBAT", StringComparison.OrdinalIgnoreCase))
+                && !string.Equals(screen, "GAME_OVER", StringComparison.OrdinalIgnoreCase);
+            if (!activeCombat)
             {
                 return null;
             }

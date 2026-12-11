@@ -54,6 +54,12 @@ internal static class FastHostCompatibilityTests
         var host = AgentSourceFixture.MethodBody(source, "InvokeFastHostAsync");
         Assert.Contains("ReflectedMemberResolver.TryInvokeStandardFastHost", host);
         Assert.Contains("GameMode.Standard", host);
+        Assert.Contains("WaitForFastHostLobbyOpenAsync", host);
+
+        var lobbyOpen = AgentSourceFixture.MethodBody(source, "IsFastHostLobbyOpen");
+        Assert.Contains("mainMenu.SubmenuStack.Peek() is NCharacterSelectScreen", lobbyOpen);
+        Assert.Contains("cs.Lobby != null", lobbyOpen);
+        Assert.Contains("GameStateService.GetOpenModal() is NFtue", lobbyOpen);
     }
 
     private sealed class CurrentMenu

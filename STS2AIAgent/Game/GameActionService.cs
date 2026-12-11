@@ -778,7 +778,7 @@ internal static partial class GameActionService
             await WaitForMainMenuSubmenuOpenAsync<NMultiplayerSubmenu>(mainMenu, TimeSpan.FromSeconds(5));
         }
 
-        var opened = await InvokeFastHostAsync(submenu);
+        var opened = await InvokeFastHostAsync(mainMenu, submenu);
         if (!opened)
         {
             var screen = GameStateService.ResolveScreen(ActiveScreenContext.Instance.GetCurrentScreen());
@@ -788,7 +788,7 @@ internal static partial class GameActionService
         return true;
     }
 
-    private static async Task<bool> InvokeFastHostAsync(NMultiplayerSubmenu submenu)
+    private static async Task<bool> InvokeFastHostAsync(NMainMenu mainMenu, NMultiplayerSubmenu submenu)
     {
         if (!ReflectedMemberResolver.TryInvokeStandardFastHost(typeof(NMultiplayerSubmenu), submenu, GameMode.Standard, out var result))
         {
@@ -805,7 +805,7 @@ internal static partial class GameActionService
             }
         }
 
-        return await WaitForCharacterSelectOpenAsync(TimeSpan.FromSeconds(8));
+        return await WaitForFastHostLobbyOpenAsync(mainMenu, TimeSpan.FromSeconds(8));
     }
 
     private static string DescribeHostMethods()

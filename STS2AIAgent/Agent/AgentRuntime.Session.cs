@@ -1,5 +1,6 @@
 using System.Text.Json;
 using STS2AIAgent.Game;
+using STS2AIAgent.Multiplayer;
 
 namespace STS2AIAgent.Agent;
 
@@ -105,9 +106,11 @@ internal sealed partial class AgentRuntime
 
     // Only a fresh game-thread snapshot of an explicit menu state can prove that the old run
     // ended. `run_unknown` alone occurs transiently in run/unlock screens and must not clear it.
-    internal void ObserveSessionStateSnapshot(string? runId, string? screen, string? phase)
+    internal void ObserveSessionStateSnapshot(string? runId, string? screen, string? phase, bool? inCombat = null)
     {
-        if (!string.Equals(screen, "COMBAT", StringComparison.OrdinalIgnoreCase))
+        var activeCombat = (inCombat == true || string.Equals(screen, "COMBAT", StringComparison.OrdinalIgnoreCase))
+            && !string.Equals(screen, RunSummary.GameOverScreen, StringComparison.OrdinalIgnoreCase);
+        if (!activeCombat)
         {
             _teamConversation.ObserveCombatScope(null);
         }
@@ -205,7 +208,7 @@ internal sealed partial class AgentRuntime
         {
             token.ThrowIfCancellationRequested();
             var state = GameStateService.BuildStatePayload();
-            ObserveSessionStateSnapshot(state.run_id, state.screen, state.session.phase);
+            ObserveSessionStateSnapshot(state.run_id, state.screen, state.session.phase, state.in_combat);
             return true;
         }, token);
     }

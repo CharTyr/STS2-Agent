@@ -14,8 +14,19 @@ internal static class CoopLaunchPolicy
     public const int CompanionSlotCount = 1;
     public const ulong DefaultCompanionClientId = 1001;
 
-    // The launcher sets exactly "0" for external takeover. An unset flag is the legacy auto-play path.
-    public static bool IsExternalCompanion(bool isCompanion, string? autoPlay) => isCompanion && autoPlay == "0";
+    // The launcher sets "0" for external takeover; treat any non-empty value other than "1"/"true"
+    // (such as "0" or "false") consistently with CompanionEntryAsync so bootstrap and MCP stay aligned.
+    public static bool IsExternalCompanion(bool isCompanion, string? autoPlay)
+    {
+        if (!isCompanion || string.IsNullOrWhiteSpace(autoPlay))
+        {
+            return false;
+        }
+
+        var trimmed = autoPlay.Trim();
+        return !string.Equals(trimmed, "1", StringComparison.OrdinalIgnoreCase)
+            && !string.Equals(trimmed, "true", StringComparison.OrdinalIgnoreCase);
+    }
 
     public static string CompanionArguments(string? forceSteam, string? clientId)
     {

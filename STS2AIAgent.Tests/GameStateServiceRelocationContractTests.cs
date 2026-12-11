@@ -89,6 +89,10 @@ namespace STS2AIAgent.Tests;
 /// nullable sub-section builders through <c>GuardStateSection</c> (<c>GameStateService.FaultIsolation.cs</c>),
 /// isolating any single broken screen reader from 500ing the whole <c>/state</c> response while
 /// surfacing faults in <c>GET /health.compatibility.state_builder_faults</c>.
+///
+/// <c>BuildCombatLethalRiskPayloads</c> was regenerated in the v0.20.1 / v0.115.0 audit to treat
+/// <c>MagicBombPower</c> as blockable (<c>ValueProp.Unpowered</c>), require a living <c>Applier</c>,
+/// and report <c>effectiveBlock</c> on blockable power risk rows.
 /// </remarks>
 internal static class GameStateServiceRelocationContractTests
 {
@@ -177,8 +181,8 @@ internal static class GameStateServiceRelocationContractTests
         ["BuildAvailableActionNames"] = ("STS2AIAgent/Game/GameStateService.cs", "b95d51aabf1bee52abb8ee13f1c27e166135bd2a33ce927504160b6cff111863"),
         // Fool resources are read through the branch compatibility adapter (#257).
         ["BuildCombatPayload"] = ("STS2AIAgent/Game/GameStateService.Combat.cs", "414e771ab00be51c5dca2af8db5e02f98cda199f8e7d2ef3c5b1a2de71d91a3a"),
-        // Review fix: include end-of-turn Frost orb passive block and combined enemy+Constrict+Poison/MagicBomb damage so end_turn_will_kill_player matches combat.threat.lethal.
-        ["BuildCombatLethalRiskPayloads"] = ("STS2AIAgent/Game/GameStateService.CombatRisks.cs", "54dedca168b73cb66e8967f572f9b7e01b9ebcadb47b504818ba12394b7ca729"),
+        // v0.20.1 / v0.115.0 audit: MagicBombPower is blockable (ValueProp.Unpowered) and only fires when Applier is alive; blockable rows report effectiveBlock.
+        ["BuildCombatLethalRiskPayloads"] = ("STS2AIAgent/Game/GameStateService.CombatRisks.cs", "fe0cadd6f31d7348cba741530888ad4c0f6704f1b0c4c7d204af7dd4e44ad3c9"),
         // v0.113.0: run payload gained game_mode/dominion_id/is_custom_game/is_rotating_character.
         ["BuildRunPayload"] = ("STS2AIAgent/Game/GameStateService.Run.cs", "8b31538683c7fdd1cfc1c33e8eae01185825796a863edd6a860170e9fb418ca5"),
         ["ResolveBossId"] = ("STS2AIAgent/Game/GameStateService.Run.cs", "70aecade3371139e3fdb777685e7b1648c90ad859bc9d90a8de5592e1283949d"),

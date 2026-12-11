@@ -510,20 +510,22 @@ internal static class CompanionStartupTests
         Assert.False(CoopLaunchPolicy.CompanionHasJoinedRun("EVENT", new[] { "choose_event_option" }, externalCompanion: false));
         Assert.False(CoopLaunchPolicy.CompanionHasJoinedRun("REWARD", new[] { "claim_reward" }, externalCompanion: false));
 
-        // Wiring contract: AgentRuntime passes _externalCompanion into RunCompanionBootstrapAsync,
-        // and RunCompanionBootstrapAsync forwards it to both CoopLaunchPolicy decisions.
+        // Wiring contract: AgentRuntime passes _externalCompanion and pause-suppression predicate
+        // into RunCompanionBootstrapAsync, and RunCompanionBootstrapAsync forwards them to CoopLaunchPolicy.
         var runtime = AgentSourceFixture.ReadAgentRuntime();
         var entryBody = AgentSourceFixture.MethodBody(runtime, "CompanionEntryAsync");
         Assert.Contains(
-            "DualInstanceCoordinator.RunCompanionBootstrapAsync(cancellationToken, _externalCompanion)",
+            "DualInstanceCoordinator.RunCompanionBootstrapAsync(",
             entryBody,
             StringComparison.Ordinal);
+        Assert.Contains("_externalCompanion,", entryBody, StringComparison.Ordinal);
+        Assert.Contains("() => _companionAutoStartSuppressed)", entryBody, StringComparison.Ordinal);
 
         var coordinator = AgentSourceFixture.Read("STS2AIAgent/Multiplayer/DualInstanceCoordinator.cs");
         var bootstrapBody = AgentSourceFixture.MethodBody(coordinator, "RunCompanionBootstrapAsync");
-        Assert.Contains("externalCompanion);", bootstrapBody, StringComparison.Ordinal);
+        Assert.Contains("var yieldAtRunChoice = externalCompanion || stopAtRunChoice?.Invoke() == true;", bootstrapBody, StringComparison.Ordinal);
         Assert.Contains(
-            "CoopLaunchPolicy.CompanionHasJoinedRun(snapshot.Screen, snapshot.Actions, externalCompanion)",
+            "CoopLaunchPolicy.CompanionHasJoinedRun(snapshot.Screen, snapshot.Actions, yieldAtRunChoice)",
             bootstrapBody,
             StringComparison.Ordinal);
     }

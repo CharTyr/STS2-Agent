@@ -23,7 +23,7 @@ internal static class AuditRemediationSessionTests
         Assert.True(start >= 0, "HTTP /action route must exist");
         var body = router[start..router.IndexOf("await WriteJsonAsync(response, 200", start, StringComparison.Ordinal)];
         var capture = body.IndexOf("var before = GameStateService.BuildStatePayload();", StringComparison.Ordinal);
-        var observe = body.IndexOf("ObserveSessionStateSnapshot(before.run_id, before.screen, before.session.phase)", StringComparison.Ordinal);
+        var observe = body.IndexOf("ObserveSessionStateSnapshot(before.run_id, before.screen, before.session.phase, before.in_combat)", StringComparison.Ordinal);
         var act = body.IndexOf("GameActionService.ExecuteAsync(actionRequest)", StringComparison.Ordinal);
         var log = body.IndexOf("runId: actionRunId, runIdObserved: true", StringComparison.Ordinal);
         Assert.True(capture >= 0 && capture < observe && observe < act && act < log,
@@ -39,7 +39,7 @@ internal static class AuditRemediationSessionTests
         Assert.True(start >= 0);
         var body = router[start..router.IndexOf("request.Url?.AbsolutePath == \"/decision-snapshot\"", start, StringComparison.Ordinal)];
         Assert.Contains("GameThread.InvokeAsync(() =>", body);
-        Assert.Contains("ObserveSessionStateSnapshot(current.run_id, current.screen, current.session.phase)", body);
+        Assert.Contains("ObserveSessionStateSnapshot(current.run_id, current.screen, current.session.phase, current.in_combat)", body);
     }
 
     private static void LateDecisionCannotSwitchRun()
@@ -67,7 +67,7 @@ internal static class AuditRemediationSessionTests
         Assert.Contains("_retiredSessionRuns.Add(_sessionRunId)", switchBody);
         var fresh = AgentSourceFixture.MethodBody(session, "ObserveCurrentSessionAsync");
         Assert.Contains("GameThread.InvokeAsync(() =>", fresh);
-        Assert.Contains("ObserveSessionStateSnapshot(state.run_id, state.screen, state.session.phase)", fresh);
+        Assert.Contains("ObserveSessionStateSnapshot(state.run_id, state.screen, state.session.phase, state.in_combat)", fresh);
     }
 
     private static void MenuUnknownOnlyClearsOnExplicitExit()

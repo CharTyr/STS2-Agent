@@ -903,16 +903,22 @@ internal static class GameAbiAuditor
                 : new CapabilityAudit("fool_arrows", "missing", "ArrowSlot present but required arrow members or CardTag.Shoot missing");
 
         var hasMelody = HasType("MegaCrit.Sts2.Core.Commands.MelodyCmd");
+        var hasNewMelodyFlags =
+            HasPublicMethod("MegaCrit.Sts2.Core.Commands.MelodyCmd", "HasWahMelody", isStatic: true, arity: 1)
+            && HasPublicMethod("MegaCrit.Sts2.Core.Commands.MelodyCmd", "HasChoMelody", isStatic: true, arity: 1)
+            && HasPublicMethod("MegaCrit.Sts2.Core.Commands.MelodyCmd", "HasKiMelody", isStatic: true, arity: 1);
+        var hasLegacyMelodyFlags =
+            HasPublicMethod("MegaCrit.Sts2.Core.Commands.MelodyCmd", "PlayedWahThisTurn", isStatic: true, arity: 1)
+            && HasPublicMethod("MegaCrit.Sts2.Core.Commands.MelodyCmd", "PlayedChoThisTurn", isStatic: true, arity: 1)
+            && HasPublicMethod("MegaCrit.Sts2.Core.Commands.MelodyCmd", "PlayedKiThisTurn", isStatic: true, arity: 1);
         var melody = !hasMelody
             ? new CapabilityAudit("fool_melody", "not_in_branch", null)
-            : HasPublicMethod("MegaCrit.Sts2.Core.Commands.MelodyCmd", "PlayedWahThisTurn", isStatic: true, arity: 1)
-                && HasPublicMethod("MegaCrit.Sts2.Core.Commands.MelodyCmd", "PlayedChoThisTurn", isStatic: true, arity: 1)
-                && HasPublicMethod("MegaCrit.Sts2.Core.Commands.MelodyCmd", "PlayedKiThisTurn", isStatic: true, arity: 1)
+            : (hasNewMelodyFlags || hasLegacyMelodyFlags)
                 && HasEnumValue("MegaCrit.Sts2.Core.Entities.Cards.CardTag", "Wah")
                 && HasEnumValue("MegaCrit.Sts2.Core.Entities.Cards.CardTag", "Cho")
                 && HasEnumValue("MegaCrit.Sts2.Core.Entities.Cards.CardTag", "Ki")
-                ? new CapabilityAudit("fool_melody", "available", null)
-                : new CapabilityAudit("fool_melody", "missing", "MelodyCmd present but Played*ThisTurn methods or melody CardTags missing");
+                ? new CapabilityAudit("fool_melody", "available", hasNewMelodyFlags ? "MelodyCmd.Has*Melody" : "MelodyCmd.Played*ThisTurn")
+                : new CapabilityAudit("fool_melody", "missing", "MelodyCmd present but Has*Melody/Played*ThisTurn methods or melody CardTags missing");
 
         var hasBlitz = HasType("MegaCrit.Sts2.Core.Nodes.Screens.Blitz.NBlitzScreen");
         var hasDread = HasType("MegaCrit.Sts2.Core.Nodes.Screens.Dread.NDreadScreen");
@@ -945,7 +951,14 @@ internal static class GameAbiAuditor
             ? new CapabilityAudit("pre_block_damage_redirect", "available", null)
             : new CapabilityAudit("pre_block_damage_redirect", "not_in_branch", null);
 
-        return [merchant, rewards, ascension, arrows, melody, blitzDread, preBlock];
+        var hpLoss = HasType("MegaCrit.Sts2.Core.Entities.Creatures.DamagePreviewTiming")
+            && HasPublicMethod("MegaCrit.Sts2.Core.Hooks.Hook", "ModifyHpLost", isStatic: true, arity: 10)
+            ? new CapabilityAudit("hp_loss_hook", "available", "Hook.ModifyHpLost(with DamagePreviewTiming)")
+            : HasPublicMethod("MegaCrit.Sts2.Core.Hooks.Hook", "ModifyHpLost", isStatic: true, arity: 9)
+                ? new CapabilityAudit("hp_loss_hook", "fallback", "Hook.ModifyHpLost(legacy)")
+                : new CapabilityAudit("hp_loss_hook", "missing", "No compatible Hook.ModifyHpLost overload found");
+
+        return [merchant, rewards, ascension, arrows, melody, blitzDread, preBlock, hpLoss];
     }
 
     private static string ResolveDefFullName(

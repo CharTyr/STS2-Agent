@@ -155,7 +155,7 @@ internal static partial class GameStateService
         // the flag still false. Read live rather than from the payload because the exact poison total
         // (Accelerant multiplies the trigger count, every damage modifier applies) only exists on the
         // model.
-        var constrictDamage = 0;
+        var blockablePowerDamage = 0;
         var unblockablePowerDamage = 0;
         foreach (var power in playerCreature.Powers)
         {
@@ -179,7 +179,7 @@ internal static partial class GameStateService
                 continue;
             }
 
-            var blockable = power is ConstrictPower;
+            var blockable = power is ConstrictPower or MagicBombPower;
             var riskId = power switch
             {
                 PoisonPower => "poison_next_turn",
@@ -191,16 +191,16 @@ internal static partial class GameStateService
             {
                 PoisonPower poison => SafeReadNullableInt(() => poison.CalculateTotalDamageNextTurn()),
                 ConstrictPower constrict => SafeReadNullableInt(() => constrict.Amount),
-                // AfterTurnEnd damages the owner for Amount. The player-played bomb is deliberately
-                // absent: its BeforeTurnEnd damages hittable enemies, not the player who played it.
-                MagicBombPower magicBomb => SafeReadNullableInt(() => magicBomb.Amount),
+                // AfterSideTurnEnd deals ValueProp.Unpowered (blockable) damage to Owner only while Applier is alive.
+                // The player-played bomb is deliberately absent: it damages enemies, not the player who played it.
+                MagicBombPower magicBomb => magicBomb.Applier is { IsDead: false } ? SafeReadNullableInt(() => magicBomb.Amount) : null,
                 _ => null
             };
             if (riskId != null && damage is > 0)
             {
                 if (blockable)
                 {
-                    constrictDamage += damage.Value;
+                    blockablePowerDamage += damage.Value;
                 }
                 else
                 {
@@ -224,13 +224,13 @@ internal static partial class GameStateService
                 reason = power switch
                 {
                     ConstrictPower => "Constrict damages you when your own turn ends; current block does not cover it.",
-                    MagicBombPower => "Magic Bomb damages you after your own turn ends and ignores block.",
+                    MagicBombPower => "Magic Bomb damages you after your own turn ends; current block does not cover it.",
                     _ => "Poison resolves at the start of your next turn and ignores block, so it lands before you can play another card; ending the fight this turn avoids it."
                 },
                 incoming_damage = damage,
                 damage_after_block = damageAfterBlock,
                 player_hp = player.current_hp,
-                player_block = player.block,
+                player_block = blockable ? effectiveBlock : player.block,
                 power_id = SafeReadString(() => power.Id.Entry),
                 power_amount = SafeReadNullableInt(() => power.Amount)
             });
@@ -238,8 +238,8 @@ internal static partial class GameStateService
 
         // Combined damage across enemy intents and end-of-turn/next-turn powers: block only absorbs
         // blockable sources once, so non-lethal individual sources can still be lethal together.
-        var combinedTotal = incomingDamage + constrictDamage + unblockablePowerDamage;
-        var combinedAfterBlock = Math.Max(0, incomingDamage + constrictDamage - effectiveBlock) + unblockablePowerDamage;
+        var combinedTotal = incomingDamage + blockablePowerDamage + unblockablePowerDamage;
+        var combinedAfterBlock = Math.Max(0, incomingDamage + blockablePowerDamage - effectiveBlock) + unblockablePowerDamage;
         if (risks.Count == 0 && combinedTotal > 0 && combinedAfterBlock >= player.current_hp)
         {
             risks.Add(new CombatLethalRiskPayload
@@ -247,7 +247,7 @@ internal static partial class GameStateService
                 risk_id = "combined_damage",
                 source = "enemy_intents_and_player_powers",
                 will_kill_player = true,
-                reason = "Combined enemy intent, Constrict, and unblockable end-of-turn/next-turn power damage after current block (including Frost orb passive block) is at least current HP.",
+                reason = "Combined enemy intent, Constrict, Magic Bomb, and unblockable end-of-turn/next-turn power damage after current block (including Frost orb passive block) is at least current HP.",
                 incoming_damage = combinedTotal,
                 damage_after_block = combinedAfterBlock,
                 player_hp = player.current_hp,
@@ -292,15 +292,15 @@ internal static partial class GameStateService
                 return false;
             }
 
-            var unblocked = Hook.ModifyHpLost(run, combat, enemy, Math.Max(0, damage - enemy.Block),
-                props, player, null, GameApiCompatibility.BeforeOsty, out _);
+            var unblocked = GameApiCompatibility.ModifyHpLost(run, combat, enemy, Math.Max(0, damage - enemy.Block),
+                props, player, null, GameApiCompatibility.BeforeOsty);
             if (Hook.ModifyUnblockedDamageTarget(combat, enemy, unblocked, props, player) != enemy)
             {
                 return false;
             }
 
-            var hpLost = Hook.ModifyHpLost(run, combat, enemy, unblocked,
-                props, player, null, GameApiCompatibility.AfterOsty, out _);
+            var hpLost = GameApiCompatibility.ModifyHpLost(run, combat, enemy, unblocked,
+                props, player, null, GameApiCompatibility.AfterOsty);
             return hpLost >= enemy.CurrentHp && Hook.ShouldDie(run, combat, enemy, out _);
         }
         catch (Exception)

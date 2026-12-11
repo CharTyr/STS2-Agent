@@ -163,6 +163,16 @@ internal static class TeamIntentTests
         // A fresh target_announce on turn 2 expires upon leaving combat.
         conversation.Add("user", "hit right", TeamIntent.Parse(Body("""{"intent":{"type":"target_announce","enemy_index":1}}""")));
         Assert.Equal(1, conversation.LatestFocusFire()!.enemy_index);
+
+        // In-combat overlays (e.g. CARD_SELECTION / MODAL with in_combat=true) keep the same combat scope.
+        var overlayTurn2 = TeamConversation.CombatScopeFromStateJson("""{"screen":"CARD_SELECTION","in_combat":true,"turn":2,"combat":{"turn":2}}""");
+        Assert.Equal(turn2, overlayTurn2);
+        conversation.ObserveCombatScope(overlayTurn2);
+        Assert.Equal(1, conversation.LatestFocusFire()!.enemy_index);
+
+        // GAME_OVER expires focus fire even if in_combat is still true on the snapshot.
+        Assert.Null(TeamConversation.CombatScopeFromStateJson("""{"screen":"GAME_OVER","in_combat":true,"turn":2}"""));
+
         conversation.ObserveCombatScope(reward);
         Assert.Null(conversation.LatestFocusFire());
     }

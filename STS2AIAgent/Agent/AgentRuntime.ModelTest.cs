@@ -177,24 +177,24 @@ internal sealed partial class AgentRuntime
                 }
             }
 
+            if (playRoleVerified)
+            {
+                current.HasSeenFirstRunGuide = true;
+            }
+
             snapshotToSave = SettingsClone.Clone(current);
         }
 
         if (playRoleVerified)
         {
             ClearModelTestFailure();
-            MarkFirstRunGuideSeen();
-            lock (_gate)
-            {
-                snapshotToSave = SettingsClone.Clone(_settings);
-            }
         }
 
         try
         {
-            // Persist a cloned snapshot rather than the live shared object: SaveSettings runs
-            // EnsureValidShape() and serializes lists outside _gate.
-            SaveSettings(snapshotToSave!);
+            // Persist the cloned snapshot directly without replacing the live _settings reference,
+            // so concurrent updates to _settings in memory are never overwritten by this test save.
+            _store.Save(snapshotToSave!);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

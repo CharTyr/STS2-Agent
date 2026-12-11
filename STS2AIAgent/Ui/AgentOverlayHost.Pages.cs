@@ -746,6 +746,11 @@ internal sealed partial class AgentOverlayHost
             _dualContinueButton.Text = AgentRuntime.Instance.DualLaunching && _continueLaunching ? Loc.T("正在读档…") : Loc.T("继续联机存档");
         }
 
+        if (_companionMode != null)
+        {
+            _companionMode.Select(AgentRuntime.Instance.Settings.CompanionControlMode == "external" ? 1 : 0);
+        }
+
         if (_companionChoiceToggle != null)
         {
             _companionChoiceToggle.Disabled = InstanceRole.IsCompanion || AgentRuntime.Instance.DualLaunching;

@@ -54,7 +54,11 @@ internal sealed partial class AgentRuntime
     {
         try
         {
-            var cleared = await GameThread.InvokeAsync(() => TurboController.Release(), TurboGameThreadBudget, CancellationToken.None);
+            var cleared = await GameThread.InvokeAsync(
+                () => TurboController.Release(),
+                TurboGameThreadBudget,
+                CancellationToken.None,
+                abandonOnTimeout: false);
             if (cleared)
             {
                 PersistTurboOriginal(null);

@@ -29,7 +29,7 @@ Read `rest.options[]`: `option_id` says what each entry does and `enabled` says 
 
 1. **Compare healing with a specific upgrade.** Low health (roughly below 45-50%) usually favors healing, but inspect the actual next reachable fights and expected damage. A nearby boss alone does not make HEAL mandatory; do not guess proximity from floor number.
 2. **When health covers the next fights, consider SMITH on a core card.** If its upgrade preview is needed and not already known, use `get_game_data_item`; use `upgrade.description`, `upgrade.cost` and `upgrade.vars` only when `upgrade.status` is `available`. An unavailable preview is not a maxed card. Compare with current values without inventing cost reductions. Heal when the survival margin is inadequate.
-3. **`MEND`, `LIFT`, `COOK`, `DIG`, `HATCH` and `CLONE` are relic- or run-specific.** Take them when enabled and the heal is not urgent; their `description` states the effect, and an unused rest site is a wasted one.
+3. **`MEND`, `LIFT`, `COOK`, `DIG`, `HATCH`, `CLONE` and `RESTORE` are relic- or run-specific.** Take them when enabled and the heal is not urgent; their `description` states the effect, and an unused rest site is a wasted one.
 4. **A rest option that needs a target** (`requires_target` true) picks a player, not a card: use that option's `valid_target_indices` (also written into its `line`) to choose the teammate who needs it — the lowest `current_hp` relative to `max_hp` in `run.players[]` — and never pass an index from another array. `valid_target_player_ids` is not on the compact option.
 5. **Never leave a rest site unspent.** There is no benefit to `proceed` while an enabled option remains.
 
@@ -84,7 +84,7 @@ Check in order:
 4. **Minimise `combat.enemies[].intents[].total_damage` reaching you.** Killing a heavy attacker usually beats blocking it because it also stops next turn.
 5. **Reserve survival costs first.** Hand lines and `values[].preview` already include Strength; check target multipliers separately. Finish draws before BATTLE_TRANCE.
 6. **Never force unsupported ally targets**—trust `playable: false`.
-7. **Track secondary resources and orb passives:** `combat.player.stars` (Regent), `combat.player.available_arrows`/`combat.player.melody` (Fool: shots spend arrows), and `combat.threat.end_of_turn_orb_block` (Frost block already in `block_needed`).
+7. **Track secondary resources and orb passives:** `combat.player.stars` (Regent), `combat.player.available_arrows`/`combat.player.melody` (Fool: shots spend arrows; Steady Cadence clears active melodies), and `combat.threat.end_of_turn_orb_block` (in `block_needed`).
 
 ## Co-op: dividing the work
 

@@ -353,7 +353,8 @@ internal sealed class OpenAiCompatibleClient : ILlmClient, IStreamingToolProbe, 
             if (!response.IsSuccessStatusCode)
             {
                 var errorPayload = await ReadBodyAsync(response, cancellationToken, linked);
-                throw new LlmException(SafeText(FormatError((int)response.StatusCode, errorPayload)), (int)response.StatusCode,
+                var safePayload = SafeText(errorPayload);
+                throw new LlmException(SafeText(FormatError((int)response.StatusCode, safePayload)), (int)response.StatusCode,
                     HasContextLimitCode(errorPayload));
             }
 
@@ -814,22 +815,25 @@ internal sealed class OpenAiCompatibleClient : ILlmClient, IStreamingToolProbe, 
         {
         }
 
-        var snippet = payload.Length > 400 ? payload[..400] + "..." : payload;
-        return $"LLM HTTP {statusCode}: {DiagnosticExport.Redact(snippet)}";
+        var redacted = DiagnosticExport.Redact(payload);
+        var snippet = redacted.Length > 400 ? redacted[..400] + "..." : redacted;
+        return $"LLM HTTP {statusCode}: {snippet}";
     }
 
     internal static int? ReadErrorStatusCode(JsonElement error)
     {
         if (error.ValueKind != JsonValueKind.Object) return null;
         foreach (var key in new[] { "code", "status", "status_code" })
-            if (error.TryGetProperty(key, out var el) && el.ValueKind == JsonValueKind.Number && el.TryGetInt32(out var code))
+            if (error.TryGetProperty(key, out var el) && el.ValueKind == JsonValueKind.Number
+                && el.TryGetInt32(out var code) && code is >= 400 and <= 599)
                 return code;
         return null;
     }
 
     internal static string ReadErrorMessage(JsonElement error, string fallback)
     {
-        var safeFallback = fallback.Length > 400 ? fallback[..400] + "..." : fallback;
+        var redactedFallback = DiagnosticExport.Redact(fallback);
+        var safeFallback = redactedFallback.Length > 400 ? redactedFallback[..400] + "..." : redactedFallback;
         string raw;
         if (error.ValueKind == JsonValueKind.String)
         {

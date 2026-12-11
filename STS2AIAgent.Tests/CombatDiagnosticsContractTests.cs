@@ -70,10 +70,14 @@ internal static class CombatDiagnosticsContractTests
         var source = AgentSourceFixture.ReadStateService();
         var combatBody = WithoutWhitespace(MethodBody(source, "BuildCombatPayload"));
         var compactBody = WithoutWhitespace(MethodBody(source, "BuildAgentCombatPayload"));
+        var blockBody = WithoutWhitespace(MethodBody(source, "ReadPreviewBlock"));
+        var compatSource = WithoutWhitespace(ReadSource("STS2AIAgent/Game/GameApiCompatibility.cs"));
 
         Assert.Contains("arrows=GameApiCompatibility.BuildArrows(me.PlayerCombatState)", combatBody, StringComparison.Ordinal);
         Assert.Contains("melody=GameApiCompatibility.BuildMelody(me,combatState)", combatBody, StringComparison.Ordinal);
         Assert.Contains("combat.player.melody.melody_cards_this_turn", compactBody, StringComparison.Ordinal);
+        Assert.Contains("\"HasWahMelody\",\"PlayedWahThisTurn\"", compatSource, StringComparison.Ordinal);
+        Assert.Contains("\"CalculatedBlockGains\"", blockBody, StringComparison.Ordinal);
     }
 
     public static void PlayCardTimeoutCancelsNativeGameAction()
@@ -146,7 +150,8 @@ internal static class CombatDiagnosticsContractTests
         Assert.Contains("\"doom_turn_end\"", risksBody, StringComparison.Ordinal);
         Assert.Contains("\"magic_bomb_turn_end\"", risksBody, StringComparison.Ordinal);
         Assert.Contains("doomAmount>=player.current_hp&&!LastEnemyDiesToLightning(playerCreature)", risksBody, StringComparison.Ordinal);
-        Assert.Contains("MagicBombPowermagicBomb=>SafeReadNullableInt(()=>magicBomb.Amount)", risksBody, StringComparison.Ordinal);
+        Assert.Contains("varblockable=powerisConstrictPowerorMagicBombPower;", risksBody, StringComparison.Ordinal);
+        Assert.Contains("MagicBombPowermagicBomb=>magicBomb.Applieris{IsDead:false}?SafeReadNullableInt(()=>magicBomb.Amount):null", risksBody, StringComparison.Ordinal);
         Assert.False(
             risksBody.Contains("HittableEnemies", StringComparison.Ordinal),
             "the player-played bomb damages enemies; it must not become a player-lethal row");
@@ -179,6 +184,7 @@ internal static class CombatDiagnosticsContractTests
         Assert.Contains("enemiesisnot[varenemy]", body, StringComparison.Ordinal);
         Assert.Contains("Hook.ShouldStopCombatFromEnding(combat)", body, StringComparison.Ordinal);
         Assert.Contains("Math.Max(0,damage-enemy.Block)", body, StringComparison.Ordinal);
+        Assert.Contains("GameApiCompatibility.ModifyHpLost", body, StringComparison.Ordinal);
         Assert.Contains("GameApiCompatibility.AfterOsty", body, StringComparison.Ordinal);
         Assert.Contains("hpLost>=enemy.CurrentHp&&Hook.ShouldDie(run,combat,enemy,out_)", body, StringComparison.Ordinal);
     }

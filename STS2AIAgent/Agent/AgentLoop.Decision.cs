@@ -162,6 +162,7 @@ internal sealed partial class AgentLoop
             if (requests > 0 || pacedWait > TimeSpan.Zero)
             {
                 // A slow or rejected Jev decision, or a configured pacing wait, must not hand the LLM its old frame.
+                settings = _settings();
                 stateJson = await _bridge.GetCompactStateJsonAsync(cancellationToken);
                 checkState?.Invoke(stateJson);
                 if (settings.NonCombatOnlyEnabled && NonCombatOnlyPolicy.IsCombatSnapshot(stateJson))

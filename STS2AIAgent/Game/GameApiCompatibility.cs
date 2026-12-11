@@ -33,9 +33,9 @@ internal static class GameApiCompatibility
     private static readonly PropertyInfo? BaseArrowSlots = PublicProperty(typeof(CharacterModel), "BaseArrowSlotCount");
     private static readonly Func<Player, int>? ReadArrowCount =
         TryCreateDelegate<Func<Player, int>>(Method(ArrowCommands, "GetAvailableArrowCount", true, [typeof(Player)]));
-    private static readonly Func<Player, bool>? PlayedWah = ReadMelodyFlag("PlayedWahThisTurn");
-    private static readonly Func<Player, bool>? PlayedCho = ReadMelodyFlag("PlayedChoThisTurn");
-    private static readonly Func<Player, bool>? PlayedKi = ReadMelodyFlag("PlayedKiThisTurn");
+    private static readonly Func<Player, bool>? PlayedWah = ReadMelodyFlag("HasWahMelody", "PlayedWahThisTurn");
+    private static readonly Func<Player, bool>? PlayedCho = ReadMelodyFlag("HasChoMelody", "PlayedChoThisTurn");
+    private static readonly Func<Player, bool>? PlayedKi = ReadMelodyFlag("HasKiMelody", "PlayedKiThisTurn");
     private static readonly CardTag? ShootTag = FindTag("Shoot");
     private static readonly CardTag? WahTag = FindTag("Wah");
     private static readonly CardTag? ChoTag = FindTag("Cho");
@@ -81,6 +81,25 @@ internal static class GameApiCompatibility
         TryCreateDelegate<Func<ICombatState, Creature, decimal, ValueProp, Creature, Creature?>>(
             Method(typeof(Hook), "ModifyPreBlockDamageTarget", true,
                 [typeof(ICombatState), typeof(Creature), typeof(decimal), typeof(ValueProp), typeof(Creature)]));
+    // v0.115.0 inserts DamagePreviewTiming before HpLossHookPhase on Hook.ModifyHpLost.
+    private static readonly Type? DamagePreviewTimingType =
+        GameAssembly.GetType("MegaCrit.Sts2.Core.Entities.Creatures.DamagePreviewTiming");
+    private static readonly object? ImmediateDamagePreviewTiming =
+        DamagePreviewTimingType is { IsEnum: true }
+            ? (Enum.TryParse(DamagePreviewTimingType, "Immediate", out var immediate)
+                ? immediate
+                : Enum.ToObject(DamagePreviewTimingType, 0))
+            : null;
+    private static readonly MethodInfo? ModifyHpLostWithTiming = DamagePreviewTimingType == null
+        ? null
+        : Method(typeof(Hook), "ModifyHpLost", true, [
+            typeof(IRunState), typeof(ICombatState), typeof(Creature), typeof(decimal), typeof(ValueProp),
+            typeof(Creature), typeof(CardModel), DamagePreviewTimingType, typeof(HpLossHookPhase),
+            typeof(IEnumerable<AbstractModel>).MakeByRefType()]);
+    private static readonly MethodInfo? LegacyModifyHpLost = Method(typeof(Hook), "ModifyHpLost", true, [
+        typeof(IRunState), typeof(ICombatState), typeof(Creature), typeof(decimal), typeof(ValueProp),
+        typeof(Creature), typeof(CardModel), typeof(HpLossHookPhase),
+        typeof(IEnumerable<AbstractModel>).MakeByRefType()]);
 
     // C# inlines enum values. Resolve the names on the loaded game for the phases that moved.
     public static readonly HpLossHookPhase BeforeOsty = ParseHookPhase(nameof(HpLossHookPhase.BeforeOsty), HpLossHookPhase.BeforeOsty);
@@ -185,6 +204,29 @@ internal static class GameApiCompatibility
     public static bool RedirectsPreBlockDamage(ICombatState combat, Creature target, decimal amount, ValueProp props, Creature source) =>
         PreBlockTarget?.Invoke(combat, target, amount, props, source) != null;
 
+    public static decimal ModifyHpLost(
+        IRunState run,
+        ICombatState? combat,
+        Creature target,
+        decimal amount,
+        ValueProp props,
+        Creature? dealer,
+        CardModel? cardSource,
+        HpLossHookPhase phases)
+    {
+        if (ModifyHpLostWithTiming != null && ImmediateDamagePreviewTiming != null)
+        {
+            object?[] args = [run, combat, target, amount, props, dealer, cardSource, ImmediateDamagePreviewTiming, phases, null];
+            return (decimal)ModifyHpLostWithTiming.Invoke(null, args)!;
+        }
+        if (LegacyModifyHpLost != null)
+        {
+            object?[] args = [run, combat, target, amount, props, dealer, cardSource, phases, null];
+            return (decimal)LegacyModifyHpLost.Invoke(null, args)!;
+        }
+        throw new MissingMethodException(typeof(Hook).Name, "ModifyHpLost");
+    }
+
     internal sealed record CapabilityStatus(string capability, string status, string? binding, string? detail);
 
     /// <summary>
@@ -238,7 +280,13 @@ internal static class GameApiCompatibility
             ? new CapabilityStatus("pre_block_damage_redirect", "available", "Hook.ModifyPreBlockDamageTarget", null)
             : new CapabilityStatus("pre_block_damage_redirect", "not_in_branch", null, null);
 
-        return [merchant, rewards, ascension, arrows, melody, blitzDread, preBlock];
+        var hpLoss = ModifyHpLostWithTiming != null && ImmediateDamagePreviewTiming != null
+            ? new CapabilityStatus("hp_loss_hook", "available", "Hook.ModifyHpLost(with DamagePreviewTiming)", null)
+            : LegacyModifyHpLost != null
+                ? new CapabilityStatus("hp_loss_hook", "fallback", "Hook.ModifyHpLost(legacy)", null)
+                : new CapabilityStatus("hp_loss_hook", "missing", null, "No compatible Hook.ModifyHpLost overload resolved.");
+
+        return [merchant, rewards, ascension, arrows, melody, blitzDread, preBlock, hpLoss];
     }
 
     internal static bool HasMissingBindings => BuildHealthBindings().Any(item => item.status == "missing");
@@ -269,8 +317,17 @@ internal static class GameApiCompatibility
         }
     }
 
-    private static Func<Player, bool>? ReadMelodyFlag(string name) =>
-        TryCreateDelegate<Func<Player, bool>>(Method(MelodyCommands, name, true, [typeof(Player)]));
+    private static Func<Player, bool>? ReadMelodyFlag(params string[] names)
+    {
+        foreach (var name in names)
+        {
+            if (TryCreateDelegate<Func<Player, bool>>(Method(MelodyCommands, name, true, [typeof(Player)])) is { } found)
+            {
+                return found;
+            }
+        }
+        return null;
+    }
 
     private static Func<int, GameMode, LocString> BindAscensionText(string name)
     {

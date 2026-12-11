@@ -81,18 +81,22 @@ internal static class GameThread
     /// <see cref="TimeoutException"/> or <see cref="OperationCanceledException"/> instead; the late
     /// callback's result is discarded by the already-completed source.
     /// </summary>
-    public static async Task<T> InvokeAsync<T>(Func<T> action, TimeSpan timeout, CancellationToken cancellationToken)
+    public static async Task<T> InvokeAsync<T>(Func<T> action, TimeSpan timeout, CancellationToken cancellationToken, bool abandonOnTimeout = true)
     {
         if (_syncContext == null)
         {
             throw new InvalidOperationException("Game thread context has not been initialized.");
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
+
         if (Environment.CurrentManagedThreadId == _threadId)
         {
-            cancellationToken.ThrowIfCancellationRequested();
             return action();
         }
+
+        using var timeoutCts = new CancellationTokenSource(timeout);
+        using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCts.Token);
 
         // 0 = queued, 1 = started, 2 = abandoned.
         var claim = new System.Runtime.CompilerServices.StrongBox<int>(0);
@@ -121,8 +125,6 @@ internal static class GameThread
             }
         }, null);
 
-        using var timeoutCts = new CancellationTokenSource(timeout);
-        using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCts.Token);
         // Task.Delay with a token completes (canceled) the moment either fires; WhenAny treats a
         // canceled task as completed, so the first finisher decides. No ConfigureAwait(false): this
         // class's contract is to keep callers on the context they came from, because game-adjacent
@@ -134,9 +136,10 @@ internal static class GameThread
             return await completionSource.Task;
         }
 
-        if (Interlocked.CompareExchange(ref claim.Value, 2, 0) != 0)
+        var shouldAbandon = abandonOnTimeout || cancellationToken.IsCancellationRequested;
+        if (!shouldAbandon || Interlocked.CompareExchange(ref claim.Value, 2, 0) != 0)
         {
-            // Already started on the game thread: observe any late fault so it never surfaces as unobserved.
+            // Still queued (non-abandoning) or already started: observe any late fault so it never surfaces as unobserved.
             _ = completionSource.Task.ContinueWith(
                 static t => _ = t.Exception,
                 CancellationToken.None,
@@ -211,11 +214,15 @@ internal static class GameThread
             throw new InvalidOperationException("Game thread context has not been initialized.");
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
+
         if (Environment.CurrentManagedThreadId == _threadId)
         {
-            cancellationToken.ThrowIfCancellationRequested();
             return await action();
         }
+
+        using var timeoutCts = new CancellationTokenSource(startTimeout);
+        using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCts.Token);
 
         // 0 = queued, 1 = started, 2 = abandoned.
         var claim = new System.Runtime.CompilerServices.StrongBox<int>(0);
@@ -231,8 +238,6 @@ internal static class GameThread
             _ = InvokeAsyncCoreAsync(action, completionSource);
         }, null);
 
-        using var timeoutCts = new CancellationTokenSource(startTimeout);
-        using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutCts.Token);
         var wait = Task.Delay(Timeout.InfiniteTimeSpan, linkedCts.Token);
         var completed = await Task.WhenAny(completionSource.Task, wait);
         if (completed == completionSource.Task)
