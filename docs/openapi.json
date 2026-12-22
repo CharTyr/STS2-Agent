@@ -2814,6 +2814,9 @@
       "RewardAlternativePayload": {
         "additionalProperties": true,
         "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
           "index": {
             "format": "int32",
             "type": "integer"
