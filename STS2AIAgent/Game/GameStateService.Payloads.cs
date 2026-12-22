@@ -1191,9 +1191,7 @@ internal sealed class RewardCardOptionPayload
 internal sealed class RewardAlternativePayload
 {
     public bool enabled { get; init; }
-
     public int index { get; init; }
-
     public string label { get; init; } = string.Empty;
 }
 
