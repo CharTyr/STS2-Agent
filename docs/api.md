@@ -163,7 +163,7 @@ curl -s http://127.0.0.1:8080/state | jq .
   "request_id": "req_20260911_121549_7955_4",
   "data": {
     "service": "sts2-ai-agent",
-    "mod_version": "0.20.1",
+    "mod_version": "0.20.2",
     "protocol_version": "2026-03-11-v1",
     "game_version": "v0.113.0",
     "status": "ready",
@@ -1696,7 +1696,7 @@ compact 不是 `/state` 的子集，**很多键换了名字**。MCP `get_game_st
 - `collect_rewards_and_proceed` — 领取后继续
 - `claim_reward` — 领取单条奖励（`option_index`）
 - `choose_reward_card` — 选择奖励卡（`option_index`）
-- `skip_reward_cards` — 跳过卡牌奖励
+- `skip_reward_cards` — 跳过或选择卡牌奖励替代项（可选 `option_index`）
 - `select_deck_card` — 选择牌组中的牌（`option_index`）
 - `close_cards_view` — 关闭可关闭的看牌屏 `CARDS_VIEW` / `CARD_PILE`（也关闭 `CARD_INSPECT` / `RELIC_INSPECT` 浮层）
 - `confirm_selection` — 确认选择
@@ -2384,8 +2384,8 @@ Python sidecar 另加 `event_id`、`event_options` 与 `guidance_source`：它�
 在卡牌奖励子界面跳过拿牌。
 
 - **前提**：`screen = "REWARD"`，`reward.pending_card_choice = true`，`reward.alternatives[]` 非空
-- **参数**：无
-- **行为**：点击第一个替代按钮（通常是"跳过"）
+- **参数**：可选的 `option_index`，取自当前 `reward.alternatives[]` 的索引。例如“献祭”的索引为 1 时传 1。
+- **行为**：省略时点击首个可用按钮。指定时只点击对应按钮，越界或禁用返回 `invalid_target`。
 - **跳过范围**：跳过意图绑定到记录它的那次奖励集合（同一个奖励屏实例），不会影响之后其他奖励集合的卡牌奖励；若无法解析出所属奖励集合，该意图不生效——宁可不跳过（重新出现选牌屏，可恢复），也不静默丢弃奖励
 - **超时**：10 秒
 

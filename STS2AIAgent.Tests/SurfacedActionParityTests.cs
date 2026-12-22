@@ -169,6 +169,9 @@ internal static class SurfacedActionParityTests
         // one; a bare alternatives.First() can land on a disabled button in exactly the case the
         // probe allowed, which is the surfaced-accepts/executor-rejects mismatch this test pins.
         Assert.Contains("Any(button=>button.IsEnabled)", probe, StringComparison.Ordinal);
+        Assert.Contains("if(request.option_indexisintindex)", executor);
+        Assert.Contains("index<0||index>=alternatives.Count||!alternatives[index].IsEnabled", executor);
+        Assert.Contains("selected=alternatives[index];", executor);
         Assert.Contains(
             "alternatives.First(button=>button.IsEnabled)",
             executor,

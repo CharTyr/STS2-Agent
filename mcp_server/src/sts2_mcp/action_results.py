@@ -43,6 +43,7 @@ INDEX_PATHS_BY_ACTION: dict[str, str] = {
     "choose_map_node": "map.options",
     "choose_event_option": "event.options",
     "choose_reward_card": "reward.cards",
+    "skip_reward_cards": "reward.alternatives",
     "claim_reward": "reward.rewards",
     # resolve_rewards spends its option_index on the card choice (0/1/2 pick, -1 skip), so the
     # payload path a rejected index points into is reward.cards -- the same list choose_reward_card
