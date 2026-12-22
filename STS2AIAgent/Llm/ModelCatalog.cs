@@ -35,6 +35,8 @@ internal static class ModelCatalog
         var uri = Resolve(address);
         var bearer = key.Trim();
         if (bearer.Any(char.IsControl)) throw new ArgumentException("Invalid key.");
+        if (bearer.Length > 0 && uri.Scheme == Uri.UriSchemeHttp && !uri.IsLoopback)
+            throw new NotSupportedException("Remote API keys require HTTPS.");
         for (var attempt = 0; ; attempt++)
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, uri);

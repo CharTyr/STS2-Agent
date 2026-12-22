@@ -53,7 +53,17 @@ internal static class OpenAiCompatibleClientTests
         var models = await ModelCatalog.FetchAsync("https://host.test/v1/", "test", CancellationToken.None, client);
         Assert.Equal("https://host.test/v1/models", handler.LastUrl);
         Assert.Null(handler.LastBody);
-        Assert.True(handler.LastHeaders.Contains("Authorization"));
+        Assert.Equal("Bearer test", handler.LastAuthorization);
+        try
+        {
+            await ModelCatalog.FetchAsync("http://host.test/v1", "test", CancellationToken.None, client);
+            throw new Exception("Key sent to remote HTTP endpoint");
+        }
+        catch (NotSupportedException) { }
+        await ModelCatalog.FetchAsync("http://127.0.0.1:1234/v1", "local", CancellationToken.None, client);
+        Assert.Equal("Bearer local", handler.LastAuthorization);
+        await ModelCatalog.FetchAsync("http://host.test/v1", "", CancellationToken.None, client);
+        Assert.Null(handler.LastAuthorization);
         Assert.Equal("A,z/chat", string.Join(",", models));
         Assert.Equal("z/chat", ModelCatalog.Filter(models, " CHAT ").Single());
         Assert.False(ModelCatalog.Filter(models, "missing").Any());
@@ -852,12 +862,14 @@ internal static class OpenAiCompatibleClientTests
         public string LastUrl { get; private set; } = string.Empty;
 
         public List<string> LastHeaders { get; } = new();
+        public string? LastAuthorization { get; private set; }
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             LastUrl = request.RequestUri?.ToString() ?? string.Empty;
             LastBody = request.Content == null ? null : await request.Content.ReadAsStringAsync(cancellationToken);
             LastHeaders.AddRange(request.Headers.Select(header => header.Key));
+            LastAuthorization = request.Headers.Authorization?.ToString();
             return new HttpResponseMessage(System.Net.HttpStatusCode.OK)
             {
                 Content = new StringContent(_response)

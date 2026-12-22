@@ -178,6 +178,7 @@ internal static partial class Loc
         map["System One 格式"] = "System One format";
         map["获取 Key"] = "Get key";
         map["获取模型"] = "Fetch models";
+        map["使用 API Key 获取远程模型时，请改用 HTTPS 地址。"] = "Use HTTPS to fetch remote models with an API key.";
         map["搜索模型"] = "Search models";
         map["选择模型"] = "Select a model";
         map["没有匹配的模型"] = "No matches";

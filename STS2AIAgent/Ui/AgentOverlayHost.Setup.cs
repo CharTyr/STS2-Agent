@@ -207,6 +207,7 @@ internal sealed partial class AgentOverlayHost
                 if (found.Length == 0) error = Loc.T("未返回模型，可手动填写。");
             }
             catch (OperationCanceledException) { error = Loc.T("获取超时，可重试或手动填写。"); }
+            catch (NotSupportedException) { error = Loc.T("使用 API Key 获取远程模型时，请改用 HTTPS 地址。"); }
             catch (HttpRequestException ex) when (ex.StatusCode is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden)
             { error = Loc.T("请检查 API Key 和模型列表权限。"); }
             catch (Exception ex) when (ex is ArgumentException or FormatException)
