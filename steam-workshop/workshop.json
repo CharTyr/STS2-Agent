@@ -1,7 +1,7 @@
 {
   "title": "STS2 AI Agent",
   "visibility": "public",
-  "changeNote": "v0.20.1: Added Slay the Spire 2 public-beta v0.115.0 support (Hook.ModifyHpLost DamagePreviewTiming wrapper, Fool MelodyCmd.Has*Melody, Harmonic Shield CalculatedBlockGains block preview, Wuppy RESTORE guidance) while retaining v0.111.1 compatibility; fixed Issue #267 so external-agent co-op companions never auto-pick Neow or saved-run event options; fixed FastHost NAscensionMultiplayerFtue invite false timeout, MagicBombPower blockable/alive-applier lethal math, Rest COOK transition, LLM error redaction & null tool_call index handling, GameThread pre-cancel/turbo restore, team combat scope preservation, and Python MCP client/knowledge concurrency bugs.",
+  "changeNote": "v0.20.3: Fetch and search models from quick setup and advanced settings. Presets and manual entry remain available.",
   "tags": [
     "Tools & APIs",
     "Utility",
