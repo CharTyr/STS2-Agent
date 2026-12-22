@@ -351,6 +351,9 @@ internal static class JevAgentLogicTests
         var options = JevOptionEnumerator.Enumerate(RewardSnapshot);
         var ids = options.Select(option => option.Id).ToList();
 
+        Assert.False(ActIndexValidator.RequiresIndex("skip_reward_cards"));
+        Assert.False(ids.Contains("skip_reward_cards:0"));
+        Assert.Equal(1, options.Single(option => option.Id == "skip_reward_cards:1").OptionIndex);
         Assert.True(ids.Contains("resolve_rewards:0"), "first card is its own option");
         Assert.True(ids.Contains("resolve_rewards:1"), "second card is its own option");
         Assert.True(ids.Contains("resolve_rewards:skip"), "an explicit skip option exists");
@@ -615,7 +618,7 @@ internal static class JevAgentLogicTests
         {"i": 0, "line": "Strike"},
         {"i": 1, "line": "Demon Form"}
       ],
-      "alternatives": []
+      "alternatives": [{"i":0,"line":"Skip","enabled":false},{"i":1,"line":"Sacrifice","enabled":true}]
     }
   },
   "available_actions": [

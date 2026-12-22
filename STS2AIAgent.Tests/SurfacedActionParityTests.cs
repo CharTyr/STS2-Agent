@@ -172,6 +172,8 @@ internal static class SurfacedActionParityTests
         Assert.Contains("if(request.option_indexisintindex)", executor);
         Assert.Contains("index<0||index>=alternatives.Count||!alternatives[index].IsEnabled", executor);
         Assert.Contains("selected=alternatives[index];", executor);
+        Assert.Contains("thrownewApiException(409,\"invalid_target\"", executor);
+        Assert.Contains("selected.ForceClick();", executor);
         Assert.Contains(
             "alternatives.First(button=>button.IsEnabled)",
             executor,

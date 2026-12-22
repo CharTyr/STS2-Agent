@@ -81,6 +81,7 @@ internal static partial class JevOptionEnumerator
     {
         ["choose_map_node"] = new[] { "map", "options" },
         ["choose_event_option"] = new[] { "event", "options" },
+        ["skip_reward_cards"] = new[] { "reward", "alternatives" },
         ["choose_reward_card"] = new[] { "reward", "cards" },
         ["claim_reward"] = new[] { "reward", "rewards" },
         ["select_deck_card"] = new[] { "selection", "cards" },
@@ -808,6 +809,7 @@ internal static partial class JevOptionEnumerator
     private static readonly Dictionary<string, string[]> AvailabilityFlags = new(StringComparer.OrdinalIgnoreCase)
     {
         ["claim_reward"] = new[] { "claimable" },
+        ["skip_reward_cards"] = new[] { "enabled" },
         ["choose_rest_option"] = new[] { "enabled", "is_enabled" },
         ["choose_timeline_epoch"] = new[] { "actionable", "is_actionable" },
         ["buy_card"] = new[] { "affordable", "stocked", "enough_gold", "is_stocked" },
