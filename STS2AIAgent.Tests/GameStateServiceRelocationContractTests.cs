@@ -30,6 +30,7 @@ namespace STS2AIAgent.Tests;
 /// the method that leaked them to hidden items on purpose no longer matches its pre-split text. The
 /// new value is recorded here rather than the leak being restored to keep a hash stable.
 ///
+/// <c>BuildRewardAlternativePayload</c> was regenerated in v0.20.2 to expose button availability.
 /// <c>BuildCombatLethalRiskPayloads</c> was regenerated again when Doom and Magic Bomb joined the
 /// flag the strategy text tells a model to trust. The player-played bomb stays out: it damages
 /// enemies, not the player who played it.
@@ -228,7 +229,7 @@ internal static class GameStateServiceRelocationContractTests
         ["BuildRewardOptionPayload"] = ("STS2AIAgent/Game/GameStateService.Rewards.cs", "be2063e75cf10855a743fef1ebd9e5e5378df662ff4afa8959c12005308fe424"),
         ["BuildRewardCardOptionPayload"] = ("STS2AIAgent/Game/GameStateService.Rewards.cs", "81419a2b5f20245538f98f68f1f49935404f874fb567330c7f205f99cd8e5a4a"),
         ["BuildBundleCardPayload"] = ("STS2AIAgent/Game/GameStateService.Rewards.cs", "0e7bab63649d7b4cc9f7253a0467dcce4980bc27090df0fb812d82bac3d49d81"),
-        ["BuildRewardAlternativePayload"] = ("STS2AIAgent/Game/GameStateService.Rewards.cs", "8d867e11fadb06fd2c15b4f52f5e15231fcdd96741d1c5d73ca620bbd8ff38a2"),
+        ["BuildRewardAlternativePayload"] = ("STS2AIAgent/Game/GameStateService.Rewards.cs", "45c6bb2c45af37ab5fe4465b85fbe024a60890e76d959114ff63d648c3a4580b"),
         ["BuildRunRelicPayload"] = ("STS2AIAgent/Game/GameStateService.Run.cs", "a636c4d8583df7923a0e74cf971b8a617e7490e67056337817b5bbda2f4f1bdf"),
         ["BuildRunPotionPayload"] = ("STS2AIAgent/Game/GameStateService.Run.cs", "afcda41a6fb11ca24f1f38bb776de8b13237df6f27c8b1aea67ca6d94573ce16"),
         ["RawTextOrNull"] = ("STS2AIAgent/Game/GameStateService.cs", "18842f331110953fa0b4999e7efe9383feedc6b654f8a3f91c62670c1cb95579"),

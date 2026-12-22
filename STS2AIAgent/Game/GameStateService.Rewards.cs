@@ -203,6 +203,7 @@ internal static partial class GameStateService
     {
         return new RewardAlternativePayload
         {
+            enabled = button.IsEnabled,
             index = index,
             label = button.GetNodeOrNull<MegaLabel>("Label")?.Text ?? button.Name
         };

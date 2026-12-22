@@ -849,6 +849,7 @@ compact `agent_view` 的 `run.players[]` 原样携带这三个数组。
 | 字段 | 类型 | 说明 |
 | --- | --- | --- |
 | `index` | number | 替代按钮索引 |
+| `enabled` | boolean | 当前是否可点击，禁用项仍占用原索引 |
 | `label` | string | 按钮文字（如"跳过"） |
 
 ### `selection` 子结构

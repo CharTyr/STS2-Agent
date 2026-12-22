@@ -2,15 +2,11 @@ using Godot;
 using System.Reflection;
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Entities.Cards;
-using MegaCrit.Sts2.Core.Entities.Creatures;
-using MegaCrit.Sts2.Core.Entities.Merchant;
 using MegaCrit.Sts2.Core.Entities.Multiplayer;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Entities.Potions;
 using MegaCrit.Sts2.Core.Entities.RestSite;
 using MegaCrit.Sts2.Core.Context;
-using MegaCrit.Sts2.Core.DevConsole;
-using MegaCrit.Sts2.Core.Events.Custom.CrystalSphereEvent;
 using MegaCrit.Sts2.Core.GameActions;
 using MegaCrit.Sts2.Core.Entities.Actions;
 using MegaCrit.Sts2.Core.Helpers;
@@ -347,11 +343,15 @@ internal static partial class GameActionService
         {
             if (index < 0 || index >= alternatives.Count || !alternatives[index].IsEnabled)
                 throw new ApiException(409, "invalid_target", "Reward alternative is unavailable.",
-                    new { action = "skip_reward_cards", option_index = index, screen });
+                    new { action = "skip_reward_cards", option_index = index, screen,
+                        valid_indices = Enumerable.Range(0, alternatives.Count).Where(i => alternatives[i].IsEnabled).ToArray() });
             selected = alternatives[index];
         }
+        // The game builds button text from the localized option title. Skip may be absent.
+        var title = selected.GetNodeOrNull<MegaCrit.Sts2.addons.mega_text.MegaLabel>("Label")?.Text;
+        var isSkip = title == new MegaCrit.Sts2.Core.Localization.LocString("card_reward_ui", "OPTION_SKIP.name").GetFormattedText();
         selected.ForceClick();
-        if (request.option_index is null or 0) CardRewardSkips.MarkSkipped(GameStateService.GetRewardSetId(currentScreen));
+        if (isSkip) CardRewardSkips.MarkSkipped(GameStateService.GetRewardSetId(currentScreen));
         var stable = await WaitForRewardCardResolutionAsync(currentScreen, GameStateService.GetCardRewardOptions(currentScreen).Count, TimeSpan.FromSeconds(10));
 
         return new ActionResponsePayload

@@ -481,6 +481,7 @@ internal static partial class GameStateService
             cards = reward.card_options.Select(card => BuildAgentChoiceCardPayload(card.index, card.card_id, card.name, card.upgraded, card.energy_cost, null, false, false, GetPreferredCardRulesText(card.rules_text, card.resolved_rules_text), glossaryTerms, type: card.card_type, rarity: card.rarity)).ToArray(),
             alternatives = reward.alternatives.Select(option => new
             {
+                option.enabled,
                 i = option.index,
                 line = option.label
             }).ToArray()
