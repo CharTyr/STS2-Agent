@@ -1,0 +1,1 @@
+Discover and search OpenAI-compatible models on demand in quick and advanced forms. Keep static presets, manual input and saved selections. Support custom paths, Ollama and LM Studio. No ChatGPT login integration.

@@ -334,6 +334,7 @@ internal static class TestRunner
         yield return ("OpenAI.ParseCompletion", () => Task.Run(OpenAiCompatibleClientTests.ParseCompletion_ReadsToolCallsAndReasoning));
         yield return ("OpenAI.PostBody", OpenAiCompatibleClientTests.CompleteAsync_PostsOpenAiCompatibleBody);
         yield return ("OpenAI.DeepSeekThinking", OpenAiCompatibleClientTests.CompleteAsync_PostsDeepSeekThinking);
+        yield return ("OpenAI.DiscoverModels", OpenAiCompatibleClientTests.DiscoverModels);
         yield return ("OpenAI.DeepSeekCapabilityProbes", OpenAiCompatibleClientTests.DeepSeekCapabilityProbesDisableThinking);
         yield return ("OpenAI.OtherEndpointProbeDefaults", OpenAiCompatibleClientTests.OtherEndpointProbesKeepProviderDefaults);
         yield return ("OpenAI.VisionDataUrl", OpenAiCompatibleClientTests.CompleteAsync_AttachesImageAsDataUrlContentParts);

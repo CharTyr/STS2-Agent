@@ -97,6 +97,7 @@ one action runs at a time.
 - `STS2AIAgent/Multiplayer/CompanionSettingsSynchronizer.cs` — serialized settings acknowledgement with current connection/fingerprint validation, latest queued snapshots and duplicate suppression.
 - `STS2AIAgent/Config/ThinkingChoices.cs` — the thinking drop-downs' stored values with readable labels (endpoint format, the model's override, intensity).
 - `STS2AIAgent/Config/QuickSetup.cs` — provider presets and one-model quick setup, preserving advanced configuration.
+- `STS2AIAgent/Llm/ModelCatalog.cs` — on-demand model discovery for quick setup and advanced model cards. Reads the draft endpoint and optional key, lists OpenAI-compatible model IDs and filters locally. Only picking a result edits the model.
 - `STS2AIAgent/Ui/AgentOverlayHost.Setup.cs` — quick setup card and bounded, cancellable model verification; the per-model test badges (updated in place when the form has unsaved edits).
 - `STS2AIAgent/Multiplayer/CompanionPlaySettings.cs` — live play configuration allowlist; preserves instance-local settings.
 - `STS2AIAgent/Game/NativeCoopLoadGuard.cs` — intercepts unsafe native loading of identified local co-op saves.

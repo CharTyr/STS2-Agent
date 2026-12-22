@@ -42,6 +42,50 @@ internal static class ThinkingRequestBuilderTests
 
 internal static class OpenAiCompatibleClientTests
 {
+    public static async Task DiscoverModels()
+    {
+        const string catalog = """{"data":[{"id":"z/chat"},{"id":"A"},{"id":"A"},{"id":""},null,{"id":42}]}""";
+        Assert.Equal("https://host.test/api/v4/models?version=1",
+            ModelCatalog.Resolve("https://host.test/api/v4/chat/completions/?version=1").AbsoluteUri);
+        Assert.Equal("https://host.test/v1/models", ModelCatalog.Resolve("https://host.test/v1/models/").AbsoluteUri);
+        var handler = new RecordingHandler(catalog);
+        using var client = new HttpClient(handler);
+        var models = await ModelCatalog.FetchAsync("https://host.test/v1/", "test", CancellationToken.None, client);
+        Assert.Equal("https://host.test/v1/models", handler.LastUrl);
+        Assert.Null(handler.LastBody);
+        Assert.Equal("Bearer test", handler.LastAuthorization);
+        try
+        {
+            await ModelCatalog.FetchAsync("http://host.test/v1", "test", CancellationToken.None, client);
+            throw new Exception("Key sent to remote HTTP endpoint");
+        }
+        catch (NotSupportedException) { }
+        await ModelCatalog.FetchAsync("http://127.0.0.1:1234/v1", "local", CancellationToken.None, client);
+        Assert.Equal("Bearer local", handler.LastAuthorization);
+        await ModelCatalog.FetchAsync("http://host.test/v1", "", CancellationToken.None, client);
+        Assert.Null(handler.LastAuthorization);
+        Assert.Equal("A,z/chat", string.Join(",", models));
+        Assert.Equal("z/chat", ModelCatalog.Filter(models, " CHAT ").Single());
+        Assert.False(ModelCatalog.Filter(models, "missing").Any());
+        var local = new ScriptedHandler((HttpStatusCode.NotFound, ""), (HttpStatusCode.OK, catalog));
+        using var localClient = new HttpClient(local);
+        await ModelCatalog.FetchAsync("http://localhost:11434", "", CancellationToken.None, localClient);
+        Assert.Equal("GET /models,GET /v1/models", string.Join(",", local.Routes));
+        var denied = new ScriptedHandler((HttpStatusCode.Unauthorized, "private"));
+        using var deniedClient = new HttpClient(denied);
+        try
+        {
+            await ModelCatalog.FetchAsync("https://host.test", "test", CancellationToken.None, deniedClient);
+            throw new Exception("Unauthorized response accepted");
+        }
+        catch (HttpRequestException ex) { Assert.True(ex.StatusCode == HttpStatusCode.Unauthorized); }
+        Assert.Equal(1, denied.RequestCount);
+        try { ModelCatalog.Resolve("file:///etc"); throw new Exception("Non-HTTP URL accepted"); }
+        catch (ArgumentException) { }
+        try { ModelCatalog.Parse("{}"u8.ToArray()); throw new Exception("Malformed catalog accepted"); }
+        catch (JsonException) { }
+    }
+
     public static async Task DeepSeekCapabilityProbesDisableThinking()
     {
         var handler = new RecordingHandler("""
@@ -788,8 +832,11 @@ internal static class OpenAiCompatibleClientTests
 
         public int RequestCount => Bodies.Count;
 
+        public List<string> Routes { get; } = new();
+
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
+            Routes.Add(request.Method + " " + request.RequestUri!.AbsolutePath);
             Bodies.Add(request.Content == null ? string.Empty : await request.Content.ReadAsStringAsync(cancellationToken));
             if (_script.Count == 0)
             {
@@ -815,12 +862,14 @@ internal static class OpenAiCompatibleClientTests
         public string LastUrl { get; private set; } = string.Empty;
 
         public List<string> LastHeaders { get; } = new();
+        public string? LastAuthorization { get; private set; }
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             LastUrl = request.RequestUri?.ToString() ?? string.Empty;
             LastBody = request.Content == null ? null : await request.Content.ReadAsStringAsync(cancellationToken);
             LastHeaders.AddRange(request.Headers.Select(header => header.Key));
+            LastAuthorization = request.Headers.Authorization?.ToString();
             return new HttpResponseMessage(System.Net.HttpStatusCode.OK)
             {
                 Content = new StringContent(_response)
