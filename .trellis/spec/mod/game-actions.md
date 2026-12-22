@@ -91,3 +91,7 @@ The existing card-play fallback illustrates the recovery pattern: after a twelve
 ## Stable card identity
 
 HTTP play_card may carry optional card_cid together with card_index. The handler checks that identity against the same live hand under the existing action lease, before TryManualPlay. A mismatch is 409 invalid_target with stale=true and actual_card_cid, never a retarget or replay. Position-only requests are unchanged; cid without index is 400. In-game/native MCP dispatch uses the same lease-time guard.
+
+## Reward alternative indices
+
+For `skip_reward_cards`, use the optional `option_index` directly against `GetCardRewardAlternativeButtons`. An explicit index refers to `reward.alternatives` in visible order, including disabled entries. Reject a disabled or out-of-range target before clicking. Only omission selects the first enabled alternative. Keep the C# validator and Python action error paths aligned.

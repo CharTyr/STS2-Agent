@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.20.2
+
+### Fixed
+
+- OpenAI quick setup now suggests `gpt-6.1-terra` by default and `gpt-6.2-sol` as an alternative. Saved model names stay unchanged.
+- `skip_reward_cards` now honors an optional `option_index` from `reward.alternatives`, including Pael’s Wing Sacrifice. Invalid or disabled targets no longer silently skip the reward (#272).
+
 ## 0.20.1
 
 ### Added

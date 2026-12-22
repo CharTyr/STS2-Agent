@@ -154,7 +154,7 @@ internal static partial class GameActionService
             "collect_rewards_and_proceed" => ExecuteCollectRewardsAndProceedAsync(),
             "claim_reward" => ExecuteClaimRewardAsync(request),
             "choose_reward_card" => ExecuteChooseRewardCardAsync(request),
-            "skip_reward_cards" => ExecuteSkipRewardCardsAsync(),
+            "skip_reward_cards" => ExecuteSkipRewardCardsAsync(request),
             "select_deck_card" => ExecuteSelectDeckCardAsync(request),
             "close_cards_view" => ExecuteCloseCardsViewAsync(),
             "confirm_selection" => ExecuteConfirmSelectionAsync(),

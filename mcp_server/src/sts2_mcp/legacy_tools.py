@@ -43,7 +43,7 @@ LEGACY_ACTION_TOOLS: tuple[ActionToolSpec, ...] = (
     ActionToolSpec("collect_rewards_and_proceed", "no_args", "Auto-collect rewards and advance."),
     ActionToolSpec("claim_reward", "option_index", "Claim a single reward item."),
     ActionToolSpec("choose_reward_card", "option_index", "Pick a card from a reward screen."),
-    ActionToolSpec("skip_reward_cards", "no_args", "Skip the current card reward."),
+    ActionToolSpec("skip_reward_cards", "alternative", "Select reward.alternatives by option_index, or omit it to skip."),
     ActionToolSpec("select_deck_card", "option_index", "Select a card on a deck selection screen."),
     ActionToolSpec("confirm_selection", "no_args", "Confirm the current manual card-selection overlay."),
     ActionToolSpec("open_chest", "no_args", "Open the treasure chest in the current room."),
@@ -122,6 +122,13 @@ def _register_card_target_tool(mcp: FastMCP, name: str, description: str, handle
     mcp.tool(name=name, description=description)(tool)
 
 
+def _register_alternative_tool(mcp: FastMCP, name: str, description: str, handler: ToolHandler) -> None:
+    def tool(option_index: int | None = None) -> dict[str, Any]:
+        return handler(option_index=option_index)
+
+    mcp.tool(name=name, description=description)(tool)
+
+
 def _register_reward_choice_tool(mcp: FastMCP, name: str, description: str, handler: ToolHandler) -> None:
     def tool(option_index: int | None = None, card_index: int | None = None) -> dict[str, Any]:
         return handler(option_index=option_index, card_index=card_index)
@@ -183,6 +190,9 @@ def register_legacy_action_tools(mcp: FastMCP, sts2: Any) -> None:
             _register_card_target_tool(mcp, spec.name, spec.description, handler)
             continue
 
+        if spec.kind == "alternative":
+            _register_alternative_tool(mcp, spec.name, spec.description, handler)
+            continue
         if spec.kind == "reward_choice":
             _register_reward_choice_tool(mcp, spec.name, spec.description, handler)
             continue

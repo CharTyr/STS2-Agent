@@ -338,7 +338,7 @@ one action runs at a time.
 - `STS2AIAgent/Game/GameActionService.cs` — **the dispatch table** (`ExecuteAsync` switch: the only thing kept in the base file), `ActionExecutionGate` lease, shared wait helpers.
 - `STS2AIAgent/Game/GameActionService.Combat.cs` — `play_card`, `end_turn`, `use_potion`/`discard_potion` (+ `ResolvePotionTarget`), in-combat card selection, `TryCancelRunningPlayerAction`.
 - `STS2AIAgent/Game/GameActionService.CardGrid.cs` — `select_deck_card` on a card the grid has not drawn: scrolls it into view (mouse wheel, then scroll controls), else a hidden holder or the screen's click handler, else 409 `card_not_reachable` (#218).
-- `STS2AIAgent/Game/GameActionService.Rewards.cs` — `claim_reward`, `resolve_rewards` / `collect_rewards_and_proceed` (stops at a card choice unless given an explicit `option_index`), `choose_reward_card`, `skip_reward_cards`, bundles, deck selection.
+- `STS2AIAgent/Game/GameActionService.Rewards.cs` — `claim_reward`, `resolve_rewards` / `collect_rewards_and_proceed` (stops at a card choice unless given an explicit `option_index`), `choose_reward_card`, `skip_reward_cards` (optional `option_index` into unfiltered alternatives, otherwise first enabled), bundles, deck selection.
 - `STS2AIAgent/Game/GameActionService.Rooms.cs` — events, rest site, chest and treasure relics, crystal sphere, capstone screens, `proceed`.
 - `STS2AIAgent/Game/GameActionService.Shop.cs` — open/close the shop, buy card/relic/potion, card removal.
 - `STS2AIAgent/Game/GameActionService.Run.cs` — `choose_map_node` (single-player `ForceClick`; co-op `OnMapPointSelectedLocally` plus vote wait), deck view, game over / `continue_game_over`.
