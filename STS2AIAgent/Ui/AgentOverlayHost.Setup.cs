@@ -1,6 +1,7 @@
 using Godot;
 using STS2AIAgent.Agent;
 using STS2AIAgent.Config;
+using STS2AIAgent.Llm;
 using STS2AIAgent.Localization;
 
 namespace STS2AIAgent.Ui;
@@ -87,6 +88,11 @@ internal sealed partial class AgentOverlayHost
             Labeled(Loc.T("服务商"), _quickProvider), _quickUrl,
             Labeled("API Key", _quickKey), UiFactory.Row(_quickKeyLink),
             Labeled(Loc.T("模型"), UiFactory.Row(_quickModel, _quickModelPicker)),
+            BuildModelBrowser(_quickModel, _quickProvider, () =>
+            {
+                var preset = QuickSetup.Providers[_quickProviderIndex];
+                return (preset.Id == "custom" ? _quickUrl.Text : preset.BaseUrl, _quickKey.Text);
+            }, Dirty, _quickUrl, _quickKey),
             Labeled(Loc.T("请求上限"), _quickBudget),
             _quickTestBadge
         };
@@ -94,7 +100,7 @@ internal sealed partial class AgentOverlayHost
         return HelpCard.Build(
             "settings.quick",
             Loc.T("快速配置"),
-            Loc.T("选择服务商，填 API Key，模型已按服务商填好常用的一个，可从右边下拉换。点「保存设置」会自动测试一次。\n测试会真实调用模型：先测连通，再测工具调用；不支持工具调用的模型无法自动游玩。\n对话和自动游玩共用这个模型；本地服务（Ollama / LM Studio）可留空 Key，模型名填你本地已下载的。\n模型列表按各家文档整理，以服务商实际提供的为准。\n请求上限：新安装默认 1500 次，大约够打完一整局；留空或 0 为不限。测试也会调用你的服务；请求数和 Token 不等于账单金额。"),
+            Loc.T("选择服务商，填 API Key，模型已按服务商填好常用的一个，可从右边下拉换。点「保存设置」会自动测试一次。\n测试会真实调用模型：先测连通，再测工具调用；不支持工具调用的模型无法自动游玩。\n对话和自动游玩共用这个模型；本地服务（Ollama / LM Studio）可留空 Key，模型名填你本地已下载的。\n点「获取模型」可搜索端点返回的模型。若服务商不支持，可选预设或手动填写。\n请求上限：新安装默认 1500 次，大约够打完一整局；留空或 0 为不限。测试也会调用你的服务；请求数和 Token 不等于账单金额。"),
             rows.ToArray());
     }
 
@@ -141,6 +147,100 @@ internal sealed partial class AgentOverlayHost
     {
         var url = QuickSetup.Providers[Math.Clamp(_quickProviderIndex, 0, QuickSetup.Providers.Length - 1)].KeyUrl;
         if (url.Length > 0) OS.ShellOpen(url);
+    }
+
+    /// <summary>Each card owns its request and results. Only a deliberate pick edits the draft.</summary>
+    private static Control BuildModelBrowser(LineEdit model, OptionButton endpoint,
+        Func<(string Url, string Key)> readEndpoint, Action dirty, params LineEdit[] inputs)
+    {
+        var column = UiFactory.Column();
+        var fetch = UiFactory.Button(Loc.T("获取模型"), kind: UiFactory.ButtonKind.Ghost);
+        var status = UiFactory.Wrapped("", 12);
+        var search = UiFactory.Line("", Loc.T("搜索模型"));
+        var picker = UiFactory.Combo();
+        BoundRowCombo(picker);
+        var results = UiFactory.Row(search, picker);
+        results.Visible = false;
+        column.AddChild(UiFactory.Row(fetch, status));
+        column.AddChild(results);
+        CancellationTokenSource? pending = null;
+        string[] models = Array.Empty<string>();
+
+        void Reset()
+        {
+            pending?.Cancel();
+            pending = null;
+            models = Array.Empty<string>();
+            results.Visible = false;
+            search.Text = "";
+            picker.Clear();
+            status.Text = "";
+            fetch.Text = Loc.T("获取模型");
+        }
+
+        void Filter()
+        {
+            picker.Clear();
+            var matches = ModelCatalog.Filter(models, search.Text).ToArray();
+            foreach (var id in matches.Take(200)) picker.AddItem(id);
+            picker.Select(-1);
+            picker.Disabled = matches.Length == 0;
+            picker.Text = matches.Length == 0 ? Loc.T("没有匹配的模型") : Loc.T("选择模型");
+            status.Text = matches.Length > 200 ? Loc.T("只显示前 200 个，请搜索缩小范围。")
+                : Loc.T("匹配 {0} / {1}", matches.Length, models.Length);
+        }
+
+        async Task FetchAsync()
+        {
+            if (pending != null) { Reset(); return; }
+            Reset();
+            var source = readEndpoint();
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            pending = deadline;
+            fetch.Text = Loc.T("取消获取");
+            status.Text = Loc.T("正在获取模型…");
+            string[] found = Array.Empty<string>();
+            string? error = null;
+            try
+            {
+                found = await ModelCatalog.FetchAsync(source.Url, source.Key, deadline.Token);
+                if (found.Length == 0) error = Loc.T("未返回模型，可手动填写。");
+            }
+            catch (OperationCanceledException) { error = Loc.T("获取超时，可重试或手动填写。"); }
+            catch (HttpRequestException ex) when (ex.StatusCode is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden)
+            { error = Loc.T("请检查 API Key 和模型列表权限。"); }
+            catch (Exception ex) when (ex is ArgumentException or FormatException)
+            { error = Loc.T("请检查端点地址和 API Key 格式。"); }
+            catch (Exception) { error = Loc.T("获取失败，请检查地址或手动填写模型。"); }
+            if (pending != deadline || !GodotObject.IsInstanceValid(column) || !column.IsInsideTree()) return;
+            pending = null;
+            fetch.Text = Loc.T("获取模型");
+            if (readEndpoint() != source) { Reset(); return; }
+            if (error != null) { status.Text = error; return; }
+            models = found;
+            results.Visible = true;
+            Filter();
+        }
+
+        fetch.Pressed += () => _ = FetchAsync();
+        search.TextChanged += _ => Filter();
+        picker.ItemSelected += index =>
+        {
+            if (index < 0 || index >= picker.ItemCount) return;
+            model.Text = picker.GetItemText((int)index);
+            dirty();
+        };
+        endpoint.ItemSelected += _ => Reset();
+        void Changed(string _) => Reset();
+        foreach (var input in inputs) input.TextChanged += Changed;
+        column.TreeExiting += () =>
+        {
+            pending?.Cancel();
+            pending = null;
+            foreach (var input in inputs)
+                if (GodotObject.IsInstanceValid(input)) input.TextChanged -= Changed;
+        };
+        return column;
     }
 
     /// <summary>

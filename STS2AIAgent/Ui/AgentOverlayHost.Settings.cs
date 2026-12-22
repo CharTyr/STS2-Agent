@@ -707,6 +707,12 @@ internal sealed partial class AgentOverlayHost
         _modelTestBadges[model.Id] = badge;
         column.AddChild(UiFactory.Row(display, remove));
         column.AddChild(UiFactory.Row(modelName, endpointCombo));
+        column.AddChild(BuildModelBrowser(modelName, endpointCombo, () =>
+        {
+            var id = endpointCombo.GetItemMetadata(endpointCombo.Selected).AsString();
+            var editor = _endpointEditors.FirstOrDefault(e => string.Equals(e.Id, id, StringComparison.OrdinalIgnoreCase));
+            return editor == null ? ("", "") : (editor.Url.Text, editor.Key.Text);
+        }, MarkSettingsDirty, _endpointEditors.SelectMany(e => new[] { e.Url, e.Key }).ToArray()));
         column.AddChild(UiFactory.Row(testButton));
         column.AddChild(badge);
         if (_showAdvancedValue)

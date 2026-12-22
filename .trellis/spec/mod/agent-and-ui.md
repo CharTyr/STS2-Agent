@@ -184,3 +184,7 @@ ContextCompactionTests and AgentLoopTests cover memory bounds, small windows, sc
 
 ### Wrong vs correct
 Wrong: wait for last prompt to reach 80%, then append memory and call that compaction. Correct: fixed memory budget plus a fresh check before each submission. Diagnostics expose at most 40 numeric request rows and the session estimated-input peak; actual input/output/cache values are nullable, not inferred from estimates. No prompt bodies/keys are recorded there. Existing /health and run-level aggregate unknown/cache semantics are coarser and not repaired by this change; use the new per-request rows for field presence. Cache hits may affect provider cost, but cached content remains counted in input/context estimates.
+
+## Endpoint model discovery
+
+Quick setup and advanced model cards share `BuildModelBrowser`. Fetch only on explicit request from the current draft. Invalidate outstanding requests on address, provider or credential changes and on form teardown. Pass the key only on the individual GET, never follow redirects or show response bodies. Search locally and preserve manual entry and static presets. A listed ID is not a successful model probe. Picking a result must use the existing dirty/save workflow.
