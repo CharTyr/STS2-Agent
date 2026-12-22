@@ -326,7 +326,7 @@ internal static partial class GameActionService
         };
     }
 
-    private static async Task<ActionResponsePayload> ExecuteSkipRewardCardsAsync()
+    private static async Task<ActionResponsePayload> ExecuteSkipRewardCardsAsync(ActionRequest request)
     {
         var currentScreen = ActiveScreenContext.Instance.GetCurrentScreen();
         var screen = GameStateService.ResolveScreen(currentScreen);
@@ -341,13 +341,17 @@ internal static partial class GameActionService
         }
 
         var alternatives = GameStateService.GetCardRewardAlternativeButtons(currentScreen);
-        // Deliberately the same enabled-filtered set CanSkipRewardCards gates on: its
-        // Any(button => button.IsEnabled) probe is what let this action through, so clicking the
-        // first *enabled* alternative keeps the executed target inside the collection the guard
-        // just proved non-empty; the unfiltered First() could pick a disabled button instead.
+        // Explicit indices refer to the unfiltered list published in reward.alternatives.
         var selected = alternatives.First(button => button.IsEnabled);
+        if (request.option_index is int index)
+        {
+            if (index < 0 || index >= alternatives.Count || !alternatives[index].IsEnabled)
+                throw new ApiException(409, "invalid_target", "Reward alternative is unavailable.",
+                    new { action = "skip_reward_cards", option_index = index, screen });
+            selected = alternatives[index];
+        }
         selected.ForceClick();
-        CardRewardSkips.MarkSkipped(GameStateService.GetRewardSetId(currentScreen));
+        if (request.option_index is null or 0) CardRewardSkips.MarkSkipped(GameStateService.GetRewardSetId(currentScreen));
         var stable = await WaitForRewardCardResolutionAsync(currentScreen, GameStateService.GetCardRewardOptions(currentScreen).Count, TimeSpan.FromSeconds(10));
 
         return new ActionResponsePayload

@@ -274,9 +274,10 @@ class Sts2ActionMethods:
             },
         )
 
-    def skip_reward_cards(self) -> dict[str, Any]:
+    def skip_reward_cards(self, option_index: int | None = None) -> dict[str, Any]:
         return self.execute_action(
             "skip_reward_cards",
+            option_index=option_index,
             client_context={
                 "source": "mcp",
                 "tool_name": "skip_reward_cards",

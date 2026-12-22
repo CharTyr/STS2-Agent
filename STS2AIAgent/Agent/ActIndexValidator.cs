@@ -57,6 +57,7 @@ internal static class ActIndexValidator
         ["play_card"] = new[] { new[] { "combat", "hand" } },
         ["choose_map_node"] = new[] { new[] { "map", "options" }, new[] { "map", "nodes" } },
         ["choose_event_option"] = new[] { new[] { "event", "options" } },
+        ["skip_reward_cards"] = new[] { new[] { "reward", "alternatives" } },
         ["choose_reward_card"] = new[] { new[] { "reward", "cards" } },
         ["claim_reward"] = new[] { new[] { "reward", "rewards" } },
         // resolve_rewards spends its option_index on the card choice (0/1/2 pick, -1 skip), so the

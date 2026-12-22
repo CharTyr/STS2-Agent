@@ -39,7 +39,7 @@ internal static class QuickSetup
         new("openrouter", "OpenRouter", "https://openrouter.ai/api/v1", "prompt",
             new[] { "deepseek/deepseek-chat" }, "https://openrouter.ai/keys"),
         new("openai", "OpenAI API", "https://api.openai.com/v1", "auto",
-            new[] { "gpt-5-mini", "gpt-5" }, "https://platform.openai.com/api-keys"),
+            new[] { "gpt-6.1-terra", "gpt-6.2-sol" }, "https://platform.openai.com/api-keys"),
         new("siliconflow", "硅基流动 / SiliconFlow", "https://api.siliconflow.cn/v1", "prompt",
             new[] { "deepseek-ai/DeepSeek-V3" }, "https://cloud.siliconflow.cn/account/ak"),
         new("ollama", "Ollama", "http://127.0.0.1:11434/v1", "prompt", Array.Empty<string>(), ""),

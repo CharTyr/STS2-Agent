@@ -51,7 +51,7 @@ internal static class ThinkingRequestBuilder
             return "deepseek";
         }
 
-        if (System.Text.RegularExpressions.Regex.IsMatch(name, @"^(?:gpt-5|step-5|o1|o3|o4)(?:[-.:]|$)"))
+        if (System.Text.RegularExpressions.Regex.IsMatch(name, @"^(?:gpt-[56]|step-5|o1|o3|o4)(?:[-.:]|$)"))
         {
             return "reasoning_effort";
         }

@@ -36,6 +36,15 @@ internal static class UsabilityRegressionTests
     /// </summary>
     public static void QuickSetupPresetsAreCompleteAndRoundTrip()
     {
+        var openAi = QuickSetup.Providers[QuickSetup.IndexOf("openai")];
+        Assert.Equal("gpt-6.1-terra", openAi.DefaultModel);
+        Assert.True(openAi.Models.Contains("gpt-6.2-sol"));
+        foreach (var model in openAi.Models)
+        {
+            Assert.False(model is "gpt-5" or "gpt-5-mini");
+            Assert.Equal("reasoning_effort", Llm.ThinkingRequestBuilder.InferMode(model));
+        }
+
         var ids = new HashSet<string>(StringComparer.Ordinal);
         foreach (var preset in QuickSetup.Providers)
         {
