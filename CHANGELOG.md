@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.20.3
+
+### Added
+
+- Fetch and search the current endpoint's model list from quick setup or an advanced model card. Presets and manual entry remain available when listing is unsupported.
+
 ## 0.20.2
 
 ### Fixed

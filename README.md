@@ -81,6 +81,7 @@ This build supports Steam's stable release (v0.111.1) and public beta (v0.114.0)
 
 ### Step 3: Quick model setup
 1. First launch opens **Settings → Quick setup**: pick a provider (DeepSeek, Zhipu GLM, Kimi, Qwen, OpenRouter, OpenAI, SiliconFlow, Ollama, LM Studio or a custom URL) and enter the API key; **Get key** opens the provider's key page. A common model is filled in for you, and the list beside it offers others (local Ollama / LM Studio can leave the key empty and take the name of a model you have downloaded).
+   - Click **Fetch models**, search by part of the name and pick a result. This also works on advanced model cards. Fetching uses the current endpoint and key without saving or replacing the model. Presets and manual entry remain available. Listed models may lack chat or tool support.
 2. Click **Save settings**: a changed provider, key or model is tested straight away (**Test main model** runs the same test on demand). Auto-play needs connectivity and tool calling to pass; once they do, the setup line at the top of **Play** disappears.
 3. Click **Go play**: solo, press **Start auto-play**; co-op, switch the top of the page to **Multiplayer** and invite the AI teammate.
 

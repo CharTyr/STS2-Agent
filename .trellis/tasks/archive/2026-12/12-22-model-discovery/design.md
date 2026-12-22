@@ -1,0 +1,1 @@
+Use bounded HTTP GET with optional per-request Bearer, no redirects, no cookies, no endpoint data in errors. Parse data[].id, search locally, invalidate on endpoint changes. Explicit user selection only.

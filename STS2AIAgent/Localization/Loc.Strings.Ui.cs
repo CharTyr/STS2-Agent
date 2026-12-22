@@ -177,6 +177,20 @@ internal static partial class Loc
         map["接口格式"] = "Format";
         map["System One 格式"] = "System One format";
         map["获取 Key"] = "Get key";
+        map["获取模型"] = "Fetch models";
+        map["使用 API Key 获取远程模型时，请改用 HTTPS 地址。"] = "Use HTTPS to fetch remote models with an API key.";
+        map["搜索模型"] = "Search models";
+        map["选择模型"] = "Select a model";
+        map["没有匹配的模型"] = "No matches";
+        map["只显示前 200 个，请搜索缩小范围。"] = "Showing the first 200. Search to narrow the list.";
+        map["匹配 {0} / {1}"] = "{0} of {1} models";
+        map["取消获取"] = "Cancel fetch";
+        map["正在获取模型…"] = "Fetching models…";
+        map["未返回模型，可手动填写。"] = "No models returned. Enter a name manually.";
+        map["获取超时，可重试或手动填写。"] = "Timed out. Retry or enter a name manually.";
+        map["请检查 API Key 和模型列表权限。"] = "Check the API key and model listing permissions.";
+        map["请检查端点地址和 API Key 格式。"] = "Check the endpoint URL and API key format.";
+        map["获取失败，请检查地址或手动填写模型。"] = "Could not fetch models. Check the URL or enter a name manually.";
         map["文档"] = "Docs";
         map["正在测试…"] = "Testing…";
         map["你"] = "You";
@@ -373,8 +387,8 @@ internal static partial class Loc
             "“Test” makes real calls to the model: connectivity first, then tool calling. A model without tool calling cannot auto-play.\n“Test main model” tests the current main model.";
         map["四步：① 在「端点」填地址和 Key（本地服务可留空 Key）② 在「模型」添加模型并绑定端点 ③ 点模型卡片上的「测试」，通过会显示「已验证」④ 在「模型绑定」选主模型并保存。\n然后到「游玩」页开始自动游玩。双人游玩：把游玩页顶部切到「多人」再邀请 AI 队友。"] =
             "Four steps: ① fill in the URL and key under “Endpoints” (local services can leave the key blank) ② add a model under “Models” and bind the endpoint ③ press “Test” on the model card; a pass shows “Verified” ④ pick the main model under “Model binding” and save.\nThen start auto-play on the “Play” page. For co-op, switch the top of the Play page to “Multiplayer” and invite the AI teammate.";
-        map["选择服务商，填 API Key，模型已按服务商填好常用的一个，可从右边下拉换。点「保存设置」会自动测试一次。\n测试会真实调用模型：先测连通，再测工具调用；不支持工具调用的模型无法自动游玩。\n对话和自动游玩共用这个模型；本地服务（Ollama / LM Studio）可留空 Key，模型名填你本地已下载的。\n模型列表按各家文档整理，以服务商实际提供的为准。\n请求上限：新安装默认 1500 次，大约够打完一整局；留空或 0 为不限。测试也会调用你的服务；请求数和 Token 不等于账单金额。"] =
-            "Pick a provider and enter the API key; the model is filled in with a common one for that provider, and the list on the right offers others. Pressing “Save settings” runs one test.\nThe test makes real calls: connectivity first, then tool calling; a model without tool calling cannot auto-play.\nChat and auto-play share this model; local services (Ollama / LM Studio) can leave the key blank, and the model is one you have downloaded locally.\nThe model lists follow each provider's documentation; what the provider actually offers wins.\nRequest limit: new installs default to 1,500 requests, about one full run; leave it blank or 0 for unlimited. Tests also call your service, and request/token counts are not a bill.";
+        map["选择服务商，填 API Key，模型已按服务商填好常用的一个，可从右边下拉换。点「保存设置」会自动测试一次。\n测试会真实调用模型：先测连通，再测工具调用；不支持工具调用的模型无法自动游玩。\n对话和自动游玩共用这个模型；本地服务（Ollama / LM Studio）可留空 Key，模型名填你本地已下载的。\n点「获取模型」可搜索端点返回的模型。若服务商不支持，可选预设或手动填写。\n请求上限：新安装默认 1500 次，大约够打完一整局；留空或 0 为不限。测试也会调用你的服务；请求数和 Token 不等于账单金额。"] =
+            "Pick a provider and enter the API key; the model is filled in with a common one for that provider, and the list on the right offers others. Pressing “Save settings” runs one test.\nThe test makes real calls: connectivity first, then tool calling; a model without tool calling cannot auto-play.\nChat and auto-play share this model; local services (Ollama / LM Studio) can leave the key blank, and the model is one you have downloaded locally.\nUse Fetch models to search the endpoint catalog. If unavailable, use a preset or type a model name.\nRequest limit: new installs default to 1,500 requests, about one full run; leave it blank or 0 for unlimited. Tests also call your service, and request/token counts are not a bill.";
         map["视觉：不勾选模型的「视觉」、也不配视觉模型时，仍可用精简状态和工具打完全部流程。\n预算：达到上限会自动停止游玩并提示；填错会保留原上限，不会变成不限。\n请求超时：服务商长时间没有响应时，按此时长报错。\nAI 主动发言：默认关闭；开启后只在战斗开始和结束各说一句，每次自动游玩最多 6 句，间隔至少 75 秒，不会代打，也受预算限制。\n窗口位置：拖动标题栏移动，位置会保存。"] =
             "Vision: without the model's “Vision” box or a vision model, auto-play still finishes the whole run on the compact state and tools.\nBudget: auto-play stops with a notice at the limit; a bad entry keeps the previous limit instead of becoming unlimited.\nRequest timeout: how long to wait before reporting a provider that stopped answering.\nAI speaks up: off by default; when on it speaks once at combat start and once at combat end, at most 6 lines per auto-play run, at least 75 seconds apart. It never plays for you and respects the budget.\nWindow position: drag the title bar to move it; the position is saved.";
         map["在游玩页勾选「用快速判断出牌」后，由快速判断模型（Jev 等）逐步操作游戏，LLM 只做战略规划；单人、多人分别开启。置信度低于阈值时由 LLM 接手。\n选服务商会填好地址、格式和模型，每家的 Key 分开记住。地址可填完整请求地址，也可只填服务根地址。\n「测试」会真实调用一次服务。连续失败 3 次会暂停快速判断一段时间，期间由 LLM 接手。\n预设按各家文档整理，以实际可用为准。"] =

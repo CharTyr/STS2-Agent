@@ -1701,3 +1701,24 @@ Recovered task after a broken session; finished W3-W11 (HUD, run report/journal,
 ### Status
 
 [OK] **Completed**
+
+
+## Session 46: Endpoint model discovery
+
+**Date**: 2026-12-22
+**Task**: Endpoint model discovery
+**Branch**: `codex/model-discovery`
+
+### Summary
+
+Quick and advanced endpoint catalog search, cancellation, safe fallback. Full preflight, loopback auth/redirect/cancel and both game versions passed. No external API keys used.
+
+### Git Commits
+
+| Hash | Message |
+|------|---------|
+| `ff2cfda` | (see git log) |
+
+### Status
+
+[OK] **Completed**
