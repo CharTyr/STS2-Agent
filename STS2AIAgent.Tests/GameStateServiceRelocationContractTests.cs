@@ -146,7 +146,11 @@ internal static class GameStateServiceRelocationContractTests
         ["GetDeckSelectionOptions"] = ("STS2AIAgent/Game/GameStateService.Rewards.cs", "d35a028e941efd43a66d263a4f18cc3c23624fd17e41c20c7fcb19b3cda1f33d"),
         ["TryGetCardGridSelectionMetadata"] = ("STS2AIAgent/Game/GameStateService.Rewards.cs", "14d3dc2051927ac7b6131d857e3d84276acb98dd59b8bd6fd597cb296d49920a"),
         ["GetDeckSelectionPrompt"] = ("STS2AIAgent/Game/GameStateService.Rewards.cs", "5a1bdce01a3088d1d059133d6db6385551b89bffe06c0b93f335b8093e239ea0"),
-        ["TryGetCombatHandSelection"] = ("STS2AIAgent/Game/GameStateService.Combat.cs", "01bf3fe0bb9b32d9c85a7f28043fbd8e87c748f23e514e50ab105f1fe3c800a3"),
+        // TryGetCombatHandSelection resolves the combat room through FindActiveCombatRoom only for
+        // the co-op map overlay (NMapScreen) that can stay open over a fight, so a pending hand
+        // selection stays actionable under that overlay while every other screen keeps its own
+        // resolution. Hash regenerated.
+        ["TryGetCombatHandSelection"] = ("STS2AIAgent/Game/GameStateService.Combat.cs", "bd7c3bcc156e9e3ada0e009dfab497fa71df3d109d62496f89af2061482834ce"),
         ["TryGetCombatHandSelectionPrefs"] = ("STS2AIAgent/Game/GameStateService.Combat.cs", "cfab6598bf4a45c0f50afe83b2486e08561241a30e7bbb596402dd82788f1312"),
         ["TryGetCombatHandSelectionMetadata"] = ("STS2AIAgent/Game/GameStateService.Combat.cs", "b01c098c7b1084469d51c4f32a54e32ea9ca5864339e6e50e557e92aeb9e2e0a"),
         ["GetCombatHandSelectedCount"] = ("STS2AIAgent/Game/GameStateService.Combat.cs", "3e7e088c6ab30026059da637883d68da79aa2aa9d85a9d9e242384ce5af1f76b"),

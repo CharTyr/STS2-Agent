@@ -653,7 +653,24 @@ internal static partial class GameStateService
     {
         hand = null;
 
-        if (currentScreen is not NCombatRoom combatRoom)
+        // A screen can own the active context while a fight runs underneath: the co-op map overlay
+        // (NMapScreen) can stay open over the next room after a vote resolves. The pending card
+        // selection still belongs to the combat room in the tree, so read it through the same
+        // FindActiveCombatRoom the combat action gate already uses -- but only for the map overlay.
+        // Every other screen keeps its own resolution: ResolveNonModalScreen asks this method before
+        // NGameOverScreen and the card viewer screens, and death leaves the combat room in the tree
+        // with the hand possibly still in a selection mode. Falling back for those screens reported
+        // GAME_OVER / NCardsViewScreen as CARD_SELECTION (the viewer also returns no deck selection
+        // options, yielding screen = CARD_SELECTION with selection = null), and other selection
+        // screens (card grid, choose-a-card) are matched after this method by
+        // BuildSelectionPayload / CanConfirmSelection / ExecuteSelectDeckCardAsync.
+        if (currentScreen is not (NCombatRoom or NMapScreen))
+        {
+            return false;
+        }
+
+        var combatRoom = currentScreen as NCombatRoom ?? FindActiveCombatRoom(currentScreen);
+        if (combatRoom == null)
         {
             return false;
         }
