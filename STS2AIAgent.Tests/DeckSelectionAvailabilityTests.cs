@@ -13,6 +13,9 @@ internal static class DeckSelectionAvailabilityTests
     private const string AvailabilityDeclaration =
         "public static IReadOnlyList<NCardHolder> GetDeckSelectionOptions(";
 
+    private const string CombatHandSelectionDeclaration =
+        "public static bool TryGetCombatHandSelection(";
+
     public static void AvailabilityMatchesTheExecutableSet()
     {
         // DeclarationBody, not MethodBody: GetDeckSelectionOptions is called again from
@@ -35,6 +38,33 @@ internal static class DeckSelectionAvailabilityTests
         Assert.Contains("currentScreenisNChooseACardSelectionScreen", body, StringComparison.Ordinal);
         Assert.Contains("TryGetCombatHandSelection(currentScreen,outvarhand)", body, StringComparison.Ordinal);
         Assert.Contains("returnArray.Empty<NCardHolder>();", body, StringComparison.Ordinal);
+
+        // The co-op map overlay (NMapScreen) can stay open over a fight after a map vote resolves;
+        // the combat hand selection has to stay reachable under that overlay. The fallback to the
+        // combat room in the tree must stay limited to NMapScreen: ResolveNonModalScreen asks
+        // TryGetCombatHandSelection before NGameOverScreen and the card viewer screens, and death
+        // leaves the combat room in the tree, so an unconditional FindActiveCombatRoom fallback
+        // reported GAME_OVER / NCardsViewScreen as CARD_SELECTION (the viewer also has no deck
+        // selection options, yielding screen = CARD_SELECTION with selection = null) and conflicted
+        // with the other selection screens matched after it.
+        var combatSelection = Flat(AgentSourceFixture.DeclarationBody(
+            AgentSourceFixture.ReadStateService(),
+            CombatHandSelectionDeclaration));
+        const string overlayGuard = "if(currentScreenisnot(NCombatRoomorNMapScreen)){returnfalse;}";
+        var overlayGuardIndex = combatSelection.IndexOf(overlayGuard, StringComparison.Ordinal);
+        var roomFallbackIndex = combatSelection.IndexOf(
+            "FindActiveCombatRoom(currentScreen)", StringComparison.Ordinal);
+        Assert.True(
+            overlayGuardIndex >= 0,
+            "TryGetCombatHandSelection must admit only NCombatRoom and NMapScreen before resolving "
+            + "the combat room; any other screen (GAME_OVER, card viewers, ...) keeps its own resolution.");
+        Assert.True(
+            roomFallbackIndex > overlayGuardIndex,
+            "The screen guard must run before FindActiveCombatRoom can claim another screen's context.");
+        Assert.Contains(
+            "currentScreenasNCombatRoom??FindActiveCombatRoom(currentScreen)",
+            combatSelection,
+            StringComparison.Ordinal);
     }
 
     public static void ExecutorKeepsItsGuard()
